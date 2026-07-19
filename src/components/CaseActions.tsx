@@ -20,10 +20,10 @@ export default function CaseActions({ ctx }: { ctx: AppContext }) {
   }, [ctx]);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={save} className="btn-ghost text-xs"><Save size={14} />{saved ? '已存档' : '存档案件'}</button>
-        <button type="button" onClick={show} className="btn-ghost text-xs"><FolderOpen size={14} />打开案件</button>
-        <button type="button" onClick={clear} className="btn-ghost text-xs text-red-600"><Trash2 size={14} />清空案件</button>
+      <div className="grid gap-1.5">
+        <button type="button" onClick={save} className="btn-ghost w-full justify-start text-xs"><Save size={14} />{saved ? '已存档' : '存档当前案件'}</button>
+        <button type="button" onClick={show} className="btn-ghost w-full justify-start text-xs"><FolderOpen size={14} />打开历史案件</button>
+        <button type="button" onClick={clear} className="btn-ghost w-full justify-start text-xs text-red-600"><Trash2 size={14} />清空当前案件</button>
       </div>
       {open && (
         <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">

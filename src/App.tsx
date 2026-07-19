@@ -73,12 +73,20 @@ function App() {
   };
 
   const handleLoadProfile = useCallback(
-    (state: AppState) => {
-      ctx.loadEntireState(state);
+    (state: AppState, profileId: string) => {
+      ctx.loadEntireState({ ...state, activeProfileId: profileId });
       setActiveTab(state.caseWorkspace?.activeTab || 'wechat');
     },
     [ctx]
   );
+
+  const handleProfileSaved = useCallback((profileId: string) => {
+    ctx.setActiveProfileId(profileId);
+  }, [ctx]);
+
+  const handleProfileDeleted = useCallback((profileId: string) => {
+    if (ctx.state.activeProfileId === profileId) ctx.setActiveProfileId(null);
+  }, [ctx]);
 
   const handleTabChange = useCallback((tab: TabId) => {
     setActiveTab(tab);
@@ -120,6 +128,9 @@ function App() {
         onLock={handleLock}
         currentState={ctx.state}
         onLoadProfile={handleLoadProfile}
+        onProfileSaved={handleProfileSaved}
+        onProfileDeleted={handleProfileDeleted}
+        caseActions={<CaseActions ctx={ctx} />}
       />
 
       <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
@@ -138,7 +149,6 @@ function App() {
               </div>
             </div>
             <div className="hidden sm:flex items-center gap-2.5 text-xs text-ink-400">
-              <CaseActions ctx={ctx} />
               <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-ink-800 border border-ink-700">
                 <Cpu size={11} className="text-accent-600" />
                 <span className="text-ink-200 font-medium">{ENGINE_LABELS[activeEngine]}</span>
@@ -153,7 +163,7 @@ function App() {
 
         {/* Tab Content */}
         <div className="flex-1 min-h-0 p-4 lg:p-6 overflow-hidden">
-          <div key={activeTab} className="animate-fade-in h-full max-w-[1500px] mx-auto">
+          <div key={activeTab} className="animate-fade-in h-full max-w-[1680px] mx-auto">
             {activeTab === 'wechat' && (
               <WeChatTab
                 ctx={ctx}

@@ -1,4 +1,4 @@
-import { CaseData, CaseFieldSource, CaseFieldSources } from '../types';
+import { CaseData, CaseFieldSource, CaseFieldSources, CaseStateProposal, ConsultationStageAnalysis, DecisionStateProposal } from '../types';
 import { CASE_FIELD_KEYS } from './CaseData';
 
 export interface CaseExtraction {
@@ -6,6 +6,10 @@ export interface CaseExtraction {
   identified: string[];
   missing: string[];
   nextQuestions: string[];
+  caseState?: CaseStateProposal;
+  decisionState?: DecisionStateProposal;
+  consultationStage?: ConsultationStageAnalysis;
+  customerSummary?: string;
   suggestedReply?: string;
 }
 

@@ -24,7 +24,7 @@ export default function CaseDataForm({ ctx }: { ctx: AppContext }) {
               value={state.caseData[field.key]}
               onChange={(event) => setCaseData({ [field.key]: event.target.value })}
               placeholder={field.placeholder}
-              className="premium-input text-xs"
+              className="premium-input text-xs bg-white text-slate-900 placeholder:text-slate-500 border-slate-300 focus:border-orange-600"
             />
           </div>
         ))}
@@ -34,7 +34,7 @@ export default function CaseDataForm({ ctx }: { ctx: AppContext }) {
         <select
           value={state.caseData.contactStatus}
           onChange={(event) => setCaseData({ contactStatus: event.target.value as ContactStatus })}
-          className="premium-input cursor-pointer text-xs"
+          className="premium-input cursor-pointer text-xs bg-white text-slate-900 border-slate-300 hover:border-slate-400 focus:border-orange-600 disabled:bg-slate-100 disabled:text-slate-400"
         >
           {CONTACT_STATUS_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>{option.label}</option>

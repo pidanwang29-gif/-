@@ -11,13 +11,44 @@ import {
   UpgradeInputs,
   UpgradeOutputs,
   CaseData,
+  CaseState,
+  DecisionState,
   CaseWorkspace,
   CaseFieldSource,
   DEFAULT_CASE_WORKSPACE,
+  DEFAULT_CASE_STATE,
+  DEFAULT_DECISION_STATE,
 } from './types';
 import { CASE_FIELD_KEYS, migrateCaseData, migrateFieldSources } from './case/CaseData';
+import { updateProfileState } from './profiles';
 
 const STORAGE_KEY = 'loveengine_state_v1';
+
+function migrateCaseState(value?: Partial<CaseState>): CaseState {
+  const completion = Number(value?.stageCompletion);
+  return {
+    ...DEFAULT_CASE_STATE,
+    ...value,
+    stageCompletion: Number.isFinite(completion) ? Math.min(100, Math.max(0, Math.round(completion))) : 0,
+    collectedInformation: {
+      ...DEFAULT_CASE_STATE.collectedInformation,
+      ...value?.collectedInformation,
+    },
+    updatedAt: typeof value?.updatedAt === 'number' ? value.updatedAt : null,
+    lastAnalyzedMessageAt: typeof value?.lastAnalyzedMessageAt === 'number' ? value.lastAnalyzedMessageAt : null,
+    lastAnalyzedTranscriptHash: typeof value?.lastAnalyzedTranscriptHash === 'string' ? value.lastAnalyzedTranscriptHash : '',
+  };
+}
+
+function migrateDecisionState(value?: Partial<DecisionState>): DecisionState {
+  return {
+    ...DEFAULT_DECISION_STATE,
+    ...value,
+    updatedAt: typeof value?.updatedAt === 'number' ? value.updatedAt : null,
+    lastAnalyzedMessageAt: typeof value?.lastAnalyzedMessageAt === 'number' ? value.lastAnalyzedMessageAt : null,
+    lastAnalyzedTranscriptHash: typeof value?.lastAnalyzedTranscriptHash === 'string' ? value.lastAnalyzedTranscriptHash : '',
+  };
+}
 
 function loadState(): AppState {
   try {
@@ -27,7 +58,10 @@ function loadState(): AppState {
     const caseData = migrateCaseData(parsed.caseData, parsed.wechatInputs);
     return {
       version: 2,
+      activeProfileId: typeof parsed.activeProfileId === 'string' ? parsed.activeProfileId : null,
       caseData,
+      caseState: migrateCaseState(parsed.caseState),
+      decisionState: migrateDecisionState(parsed.decisionState),
       caseFieldSources: migrateFieldSources(parsed.caseFieldSources, caseData),
       caseWorkspace: {
         ...DEFAULT_CASE_WORKSPACE,
@@ -61,6 +95,7 @@ export function useAppState() {
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (state.activeProfileId) updateProfileState(state.activeProfileId, state);
     } catch {
       // storage full or unavailable — ignore silently
     }
@@ -81,6 +116,18 @@ export function useAppState() {
     });
   }, []);
 
+  const setCaseState = useCallback((patch: Patch<CaseState>) => {
+    setState((s) => ({ ...s, caseState: applyPatch(s.caseState, patch) }));
+  }, []);
+
+  const setDecisionState = useCallback((patch: Patch<DecisionState>) => {
+    setState((s) => ({ ...s, decisionState: applyPatch(s.decisionState, patch) }));
+  }, []);
+
+  const setActiveProfileId = useCallback((activeProfileId: string | null) => {
+    setState((s) => ({ ...s, activeProfileId }));
+  }, []);
+
   const setCaseWorkspace = useCallback((patch: Patch<CaseWorkspace>) => {
     setState((s) => ({ ...s, caseWorkspace: applyPatch(s.caseWorkspace, patch) }));
   }, []);
@@ -92,7 +139,13 @@ export function useAppState() {
   const clearEntireCase = useCallback(() => {
     setState({
       ...DEFAULT_STATE,
+      activeProfileId: null,
       caseData: { ...DEFAULT_STATE.caseData },
+      caseState: {
+        ...DEFAULT_STATE.caseState,
+        collectedInformation: { ...DEFAULT_STATE.caseState.collectedInformation },
+      },
+      decisionState: { ...DEFAULT_STATE.decisionState },
       caseFieldSources: { ...DEFAULT_STATE.caseFieldSources },
       caseWorkspace: { ...DEFAULT_STATE.caseWorkspace },
       wechatInputs: { ...DEFAULT_STATE.wechatInputs },
@@ -138,7 +191,10 @@ export function useAppState() {
     const caseData = migrateCaseData(next.caseData, next.wechatInputs);
     setState({
       version: 2,
+      activeProfileId: typeof next.activeProfileId === 'string' ? next.activeProfileId : null,
       caseData,
+      caseState: migrateCaseState(next.caseState),
+      decisionState: migrateDecisionState(next.decisionState),
       caseFieldSources: migrateFieldSources(next.caseFieldSources, caseData),
       caseWorkspace: {
         ...DEFAULT_STATE.caseWorkspace,
@@ -160,6 +216,9 @@ export function useAppState() {
     state,
     setWeChatInputs,
     setCaseData,
+    setCaseState,
+    setDecisionState,
+    setActiveProfileId,
     setCaseWorkspace,
     applyCaseExtraction,
     clearEntireCase,

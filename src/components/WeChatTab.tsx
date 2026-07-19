@@ -144,7 +144,7 @@ export default function WeChatTab({ ctx, onFullLifecycle, fullLifecycleRunning }
     state.wechatOutputs.defenseScript;
 
   return (
-    <div className="grid lg:grid-cols-2 gap-4 h-full">
+    <div className="grid lg:grid-cols-[minmax(0,1.2fr)_minmax(380px,0.8fr)] 2xl:grid-cols-[minmax(0,1.35fr)_minmax(420px,0.65fr)] gap-4 h-full">
       {/* Left Column - Inputs */}
       <div className="glass-panel p-4 overflow-y-auto scrollbar-thin pr-2 space-y-4 h-[calc(100vh-140px)]">
         <WeChatChat ctx={ctx} onError={setError} />

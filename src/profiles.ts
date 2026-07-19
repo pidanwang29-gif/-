@@ -1,4 +1,4 @@
-import { AppState } from './types';
+import type { AppState } from './types';
 
 export interface ClientProfile {
   id: string;
@@ -35,11 +35,23 @@ export function saveProfile(name: string, state: AppState): ClientProfile {
     id,
     name: name.trim() || `客户档案 ${new Date().toLocaleString('zh-CN')}`,
     savedAt: Date.now(),
-    state: JSON.parse(JSON.stringify(state)) as AppState,
+    state: JSON.parse(JSON.stringify({ ...state, activeProfileId: id })) as AppState,
   };
   profiles.push(profile);
   saveProfiles(profiles);
   return profile;
+}
+
+export function updateProfileState(id: string, state: AppState): void {
+  const profiles = loadProfiles();
+  const index = profiles.findIndex((profile) => profile.id === id);
+  if (index < 0) return;
+  profiles[index] = {
+    ...profiles[index],
+    savedAt: Date.now(),
+    state: JSON.parse(JSON.stringify({ ...state, activeProfileId: id })) as AppState,
+  };
+  saveProfiles(profiles);
 }
 
 export function deleteProfile(id: string): void {

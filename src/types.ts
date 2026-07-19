@@ -27,10 +27,77 @@ export interface ChatMessage {
   sentAt: number;
 }
 
+export type ConsultationStageName = '信息收集期' | '探需期' | '分析总结期' | '建立信任期' | '引导付费电话咨询期';
+
+export interface ConsultationStageAnalysis {
+  stage: ConsultationStageName;
+  basis: string;
+  coreGoal: string;
+  nextAction: string;
+  nextQuestionOrStatement: string;
+  avoid: string;
+}
+
+export interface CaseStateProposal {
+  stage: ConsultationStageName;
+  stageCompletion: number;
+  coreGoal: string;
+  primaryRisk: string;
+  coreProblem: string;
+  primaryConflict: string;
+  customerEmotion: string;
+  customerNeed: string;
+  mentorTrust: string;
+  analysisAcceptance: string;
+  paymentIntent: string;
+  canAdvance: boolean;
+  progressed: boolean;
+  majorChange: boolean;
+}
+
+export interface CaseState {
+  stage: ConsultationStageName;
+  stageCompletion: number;
+  coreGoal: string;
+  primaryRisk: string;
+  collectedInformation: Record<keyof CaseData, boolean>;
+  coreProblem: string;
+  primaryConflict: string;
+  customerEmotion: string;
+  customerNeed: string;
+  mentorTrust: string;
+  analysisAcceptance: string;
+  paymentIntent: string;
+  canAdvance: boolean;
+  lastAnalyzedMessageAt: number | null;
+  lastAnalyzedTranscriptHash: string;
+  updatedAt: number | null;
+}
+
+export type DecisionStageName = '陌生' | '开始倾诉' | '认可分析' | '认可导师' | '相信导师能解决' | '愿意电话咨询' | '愿意成交';
+
+export interface DecisionStateProposal {
+  stage: DecisionStageName;
+  nextGoal: string;
+  progressed: boolean;
+  majorChange: boolean;
+}
+
+export interface DecisionState {
+  stage: DecisionStageName;
+  nextGoal: string;
+  lastAnalyzedMessageAt: number | null;
+  lastAnalyzedTranscriptHash: string;
+  updatedAt: number | null;
+}
+
 export interface AnalysisResult {
   identified: string[];
   missing: string[];
   nextQuestions: string[];
+  consultationStage?: ConsultationStageAnalysis;
+  caseState?: CaseState;
+  customerSummary?: string;
   suggestedReply?: string;
 }
 
@@ -156,7 +223,10 @@ export interface UpgradeOutputs {
 
 export interface AppState {
   version: 2;
+  activeProfileId: string | null;
   caseData: CaseData;
+  caseState: CaseState;
+  decisionState: DecisionState;
   caseFieldSources: CaseFieldSources;
   caseWorkspace: CaseWorkspace;
   wechatInputs: WeChatInputs;
@@ -189,6 +259,42 @@ export const DEFAULT_CASE_FIELD_SOURCES: CaseFieldSources = {
   breakupDays: 'empty',
   actions: 'empty',
   contactStatus: 'empty',
+};
+
+export const DEFAULT_CASE_STATE: CaseState = {
+  stage: '信息收集期',
+  stageCompletion: 0,
+  coreGoal: '收集影响当前关系判断的关键信息',
+  primaryRisk: '',
+  collectedInformation: {
+    age: false,
+    duration: false,
+    breakupReason: false,
+    fightTrigger: false,
+    whoBrokeUp: false,
+    breakupDays: false,
+    actions: false,
+    contactStatus: false,
+  },
+  coreProblem: '',
+  primaryConflict: '',
+  customerEmotion: '',
+  customerNeed: '',
+  mentorTrust: '',
+  analysisAcceptance: '',
+  paymentIntent: '',
+  canAdvance: false,
+  lastAnalyzedMessageAt: null,
+  lastAnalyzedTranscriptHash: '',
+  updatedAt: null,
+};
+
+export const DEFAULT_DECISION_STATE: DecisionState = {
+  stage: '陌生',
+  nextGoal: '引导客户开始表达真实情况与当前困扰',
+  lastAnalyzedMessageAt: null,
+  lastAnalyzedTranscriptHash: '',
+  updatedAt: null,
 };
 
 export const DEFAULT_CASE_WORKSPACE: CaseWorkspace = {
@@ -276,7 +382,10 @@ export const DEFAULT_UPGRADE_OUTPUTS: UpgradeOutputs = {
 
 export const DEFAULT_STATE: AppState = {
   version: 2,
+  activeProfileId: null,
   caseData: DEFAULT_CASE_DATA,
+  caseState: DEFAULT_CASE_STATE,
+  decisionState: DEFAULT_DECISION_STATE,
   caseFieldSources: DEFAULT_CASE_FIELD_SOURCES,
   caseWorkspace: DEFAULT_CASE_WORKSPACE,
   wechatInputs: DEFAULT_WECHAT_INPUTS,

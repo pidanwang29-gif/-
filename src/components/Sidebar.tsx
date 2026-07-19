@@ -18,6 +18,8 @@ import {
   FolderOpen,
   Save,
   Trash2,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { TabId, AppState } from '../types';
 import {
@@ -35,7 +37,10 @@ interface SidebarProps {
   onTabChange: (tab: TabId) => void;
   onLock: () => void;
   currentState: AppState;
-  onLoadProfile: (state: AppState) => void;
+  onLoadProfile: (state: AppState, profileId: string) => void;
+  onProfileSaved: (profileId: string) => void;
+  onProfileDeleted: (profileId: string) => void;
+  caseActions: React.ReactNode;
 }
 
 const TABS: { id: TabId; label: string; icon: React.ReactNode; desc: string }[] = [
@@ -51,12 +56,17 @@ const ENGINE_ICONS: Record<EngineId, React.ReactNode> = {
   deepseek: <span className="text-base leading-none">🐋</span>,
 };
 
+const SIDEBAR_COLLAPSED_KEY = 'loveengine_sidebar_collapsed_v1';
+
 export default function Sidebar({
   activeTab,
   onTabChange,
   onLock,
   currentState,
   onLoadProfile,
+  onProfileSaved,
+  onProfileDeleted,
+  caseActions,
 }: SidebarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
@@ -70,11 +80,26 @@ export default function Sidebar({
   const [profiles, setProfiles] = useState<ClientProfile[]>([]);
   const [profileName, setProfileName] = useState('');
   const [justSaved, setJustSaved] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     setSettings(loadSettings());
     setProfiles(loadProfiles());
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+    } catch {
+      // ignore unavailable storage
+    }
+  }, [collapsed]);
 
   const refreshProfiles = useCallback(() => setProfiles(loadProfiles()), []);
 
@@ -105,24 +130,26 @@ export default function Sidebar({
 
   const handleSaveProfile = useCallback(() => {
     const name = profileName.trim() || `客户 ${new Date().toLocaleDateString('zh-CN')}`;
-    saveProfile(name, currentState);
+    const profile = saveProfile(name, currentState);
+    onProfileSaved(profile.id);
     setProfileName('');
     setJustSaved(true);
     refreshProfiles();
     setTimeout(() => setJustSaved(false), 1800);
-  }, [profileName, currentState, refreshProfiles]);
+  }, [profileName, currentState, onProfileSaved, refreshProfiles]);
 
   const handleDeleteProfile = useCallback(
     (id: string) => {
       deleteProfile(id);
+      onProfileDeleted(id);
       refreshProfiles();
     },
-    [refreshProfiles]
+    [onProfileDeleted, refreshProfiles]
   );
 
   const handleLoadProfile = useCallback(
     (p: ClientProfile) => {
-      onLoadProfile(p.state);
+      onLoadProfile(p.state, p.id);
     },
     [onLoadProfile]
   );
@@ -131,25 +158,34 @@ export default function Sidebar({
   const activeKeyOk = activeCfg.apiKey.trim().length > 0;
 
   return (
-    <aside className="w-full lg:w-72 shrink-0 lg:h-screen lg:sticky lg:top-0 flex flex-col bg-ink-900/60 backdrop-blur-xl border-b lg:border-b-0 lg:border-r border-ink-700/60 lg:h-[calc(100vh-40px)] lg:overflow-y-auto scrollbar-thin">
+    <aside className={`w-full shrink-0 lg:h-screen lg:sticky lg:top-0 flex flex-col bg-ink-900/60 backdrop-blur-xl border-b lg:border-b-0 lg:border-r border-ink-700/60 lg:h-[calc(100vh-40px)] lg:overflow-y-auto scrollbar-thin transition-[width] duration-300 ${collapsed ? 'lg:w-[72px]' : 'lg:w-60'}`}>
       {/* Brand */}
-      <div className="p-4 border-b border-ink-700/60 shrink-0">
-        <div className="flex items-center gap-3">
+      <div className={`p-4 border-b border-ink-700/60 shrink-0 ${collapsed ? 'lg:px-2' : ''}`}>
+        <div className={`flex items-center gap-3 ${collapsed ? 'lg:flex-col lg:gap-2' : ''}`}>
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent-500/25 to-gold-500/10 border border-accent-500/30 flex items-center justify-center shadow-glow-accent shrink-0">
             <Heart className="text-accent-400" size={20} fill="currentColor" />
           </div>
-          <div className="min-w-0">
+          <div className={`min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
             <h1 className="text-base font-bold text-ink-100 tracking-tight leading-tight">
               LoveEngine
             </h1>
             <p className="text-[11px] text-ink-400 leading-tight">情感挽回转化工作台</p>
           </div>
+          <button
+            type="button"
+            onClick={() => setCollapsed((value) => !value)}
+            className="hidden lg:flex ml-auto h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-400 hover:bg-ink-700/50 hover:text-ink-100 transition-colors"
+            aria-label={collapsed ? '展开导航栏' : '折叠导航栏'}
+            title={collapsed ? '展开导航栏' : '折叠导航栏'}
+          >
+            {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
         </div>
       </div>
 
       {/* Nav */}
-      <nav className="p-3 space-y-1">
-        <p className="text-[10px] font-semibold text-ink-500 uppercase tracking-widest px-3 pt-1 pb-1">
+      <nav className={`p-3 space-y-1 ${collapsed ? 'lg:px-2' : ''}`}>
+        <p className={`text-[10px] font-semibold text-ink-500 uppercase tracking-widest px-3 pt-1 pb-1 ${collapsed ? 'lg:hidden' : ''}`}>
           工作台
         </p>
         {TABS.map((tab) => {
@@ -158,7 +194,8 @@ export default function Sidebar({
             <button
               key={tab.id}
               onClick={() => onTabChange(tab.id)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all duration-200 group ${
+              title={collapsed ? `${tab.label} · ${tab.desc}` : undefined}
+              className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all duration-200 group ${collapsed ? 'lg:justify-center lg:px-2' : ''} ${
                 active
                   ? 'bg-gradient-to-r from-accent-500/15 to-transparent text-ink-100 border border-accent-500/30'
                   : 'text-ink-300 hover:text-ink-100 hover:bg-ink-700/40 border border-transparent'
@@ -171,41 +208,47 @@ export default function Sidebar({
               >
                 {tab.icon}
               </span>
-              <span className="flex-1 min-w-0">
+              <span className={`flex-1 min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
                 <span className="block text-sm font-semibold leading-tight">{tab.label}</span>
                 <span className="block text-[11px] text-ink-500 leading-tight mt-0.5">
                   {tab.desc}
                 </span>
               </span>
-              {active && <span className="w-1 h-8 rounded-full bg-accent-500 shrink-0" />}
+              {active && <span className={`w-1 h-8 rounded-full bg-accent-500 shrink-0 ${collapsed ? 'lg:absolute lg:right-0' : ''}`} />}
             </button>
           );
         })}
       </nav>
 
       {/* Client Profile Database */}
-      <div className="px-3 pb-2">
+      <div className={`px-3 pb-2 ${collapsed ? 'lg:px-2' : ''}`}>
         <button
-          onClick={() => setProfilesOpen((v) => !v)}
-          className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-ink-300 hover:text-ink-100 hover:bg-ink-700/40 transition-all duration-200"
+          onClick={() => {
+            if (collapsed) setCollapsed(false);
+            setProfilesOpen((v) => !v);
+          }}
+          title={collapsed ? `历史客户档案库${profiles.length ? ` · ${profiles.length}` : ''}` : undefined}
+          className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-ink-300 hover:text-ink-100 hover:bg-ink-700/40 transition-all duration-200 ${collapsed ? 'lg:justify-center lg:px-2' : ''}`}
         >
           <span className="flex items-center gap-2 text-sm font-medium">
             <FolderOpen size={16} />
-            📁 历史客户档案库
+            <span className={collapsed ? 'lg:hidden' : ''}>📁 历史客户档案库</span>
             {profiles.length > 0 && (
-              <span className="text-xs font-normal text-ink-400">{profiles.length}</span>
+              <span className={`text-xs font-normal text-ink-400 ${collapsed ? 'lg:hidden' : ''}`}>{profiles.length}</span>
             )}
           </span>
-          {profilesOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          <span className={collapsed ? 'lg:hidden' : ''}>{profilesOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</span>
         </button>
 
         <div
           className={`grid transition-all duration-300 ease-out ${
-            profilesOpen ? 'grid-rows-[1fr] opacity-100 mt-2' : 'grid-rows-[0fr] opacity-0'
+            profilesOpen && !collapsed ? 'grid-rows-[1fr] opacity-100 mt-2' : 'grid-rows-[0fr] opacity-0'
           }`}
         >
           <div className="overflow-hidden">
             <div className="glass-card p-3 space-y-3">
+              {caseActions}
+              <div className="h-px bg-ink-700/60" />
               {/* Save current */}
               <div>
                 <label className="premium-label text-[10px] flex items-center gap-1">
@@ -281,29 +324,33 @@ export default function Sidebar({
       </div>
 
       {/* Settings */}
-      <div className="px-3 pb-3 mt-auto">
+      <div className={`px-3 pb-3 mt-auto ${collapsed ? 'lg:px-2' : ''}`}>
         <button
-          onClick={() => setSettingsOpen((v) => !v)}
-          className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-ink-300 hover:text-ink-100 hover:bg-ink-700/40 transition-all duration-200"
+          onClick={() => {
+            if (collapsed) setCollapsed(false);
+            setSettingsOpen((v) => !v);
+          }}
+          title={collapsed ? 'API 设置' : undefined}
+          className={`relative w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-ink-300 hover:text-ink-100 hover:bg-ink-700/40 transition-all duration-200 ${collapsed ? 'lg:justify-center lg:px-2' : ''}`}
         >
           <span className="flex items-center gap-2 text-sm font-medium">
             <Settings size={16} />
-            API 设置
+            <span className={collapsed ? 'lg:hidden' : ''}>API 设置</span>
           </span>
-          <span className="flex items-center gap-2">
+          <span className={`flex items-center gap-2 ${collapsed ? 'lg:absolute lg:right-1 lg:top-1' : ''}`}>
             <span
               className={`w-2 h-2 rounded-full ${
                 activeKeyOk ? 'bg-emerald-500' : 'bg-red-500'
               }`}
               title={activeKeyOk ? '当前引擎已配置' : '当前引擎未配置'}
             />
-            {settingsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            <span className={collapsed ? 'lg:hidden' : ''}>{settingsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</span>
           </span>
         </button>
 
         <div
           className={`grid transition-all duration-300 ease-out ${
-            settingsOpen ? 'grid-rows-[1fr] opacity-100 mt-2' : 'grid-rows-[0fr] opacity-0'
+            settingsOpen && !collapsed ? 'grid-rows-[1fr] opacity-100 mt-2' : 'grid-rows-[0fr] opacity-0'
           }`}
         >
           <div className="overflow-hidden">
@@ -389,10 +436,11 @@ export default function Sidebar({
 
         <button
           onClick={onLock}
-          className="w-full flex items-center gap-2 px-3 py-2.5 mt-2 rounded-lg text-ink-400 hover:text-ink-100 hover:bg-ink-700/40 transition-all duration-200 text-sm"
+          title={collapsed ? '锁定工作台' : undefined}
+          className={`w-full flex items-center gap-2 px-3 py-2.5 mt-2 rounded-lg text-ink-400 hover:text-ink-100 hover:bg-ink-700/40 transition-all duration-200 text-sm ${collapsed ? 'lg:justify-center lg:px-2' : ''}`}
         >
           <Lock size={15} />
-          锁定工作台
+          <span className={collapsed ? 'lg:hidden' : ''}>锁定工作台</span>
         </button>
       </div>
     </aside>

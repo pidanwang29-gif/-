@@ -304,7 +304,7 @@ export async function generateContent(
 
 // ---------- Non-streaming helper for short structured responses ----------
 
-export async function generateRaw(prompt: string, temperature: number, signal?: AbortSignal): Promise<string> {
+export async function generateRaw(prompt: string, temperature: number, signal?: AbortSignal, maxOutputTokens = 300): Promise<string> {
   const settings = loadSettings();
   const cfg = settings[settings.activeEngine];
   if (!cfg.apiKey.trim()) {
@@ -315,22 +315,22 @@ export async function generateRaw(prompt: string, temperature: number, signal?: 
 
   switch (settings.activeEngine) {
     case 'gemini':
-      return callGeminiRaw(cfg, prompt, temperature, signal);
+      return callGeminiRaw(cfg, prompt, temperature, signal, maxOutputTokens);
     case 'openai':
-      return callOpenAICompatibleRaw(cfg, prompt, temperature, 'OpenAI', signal);
+      return callOpenAICompatibleRaw(cfg, prompt, temperature, 'OpenAI', signal, maxOutputTokens);
     case 'deepseek':
-      return callOpenAICompatibleRaw(cfg, prompt, temperature, 'DeepSeek', signal);
+      return callOpenAICompatibleRaw(cfg, prompt, temperature, 'DeepSeek', signal, maxOutputTokens);
     default:
       throw new Error('未知 AI 引擎');
   }
 }
 
-async function callGeminiRaw(cfg: EngineConfig, prompt: string, temperature: number, signal?: AbortSignal): Promise<string> {
+async function callGeminiRaw(cfg: EngineConfig, prompt: string, temperature: number, signal: AbortSignal | undefined, maxOutputTokens: number): Promise<string> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${cfg.model}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
   const body = {
     system_instruction: { parts: [{ text: '你是一个依恋类型分析助手，只输出JSON格式。' }] },
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    generationConfig: { temperature, topP: 0.9, maxOutputTokens: 300 },
+    generationConfig: { temperature, topP: 0.9, maxOutputTokens },
     safetySettings: [
       { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
       { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
@@ -350,7 +350,7 @@ async function callGeminiRaw(cfg: EngineConfig, prompt: string, temperature: num
   return text.trim();
 }
 
-async function callOpenAICompatibleRaw(cfg: EngineConfig, prompt: string, temperature: number, label: string, signal?: AbortSignal): Promise<string> {
+async function callOpenAICompatibleRaw(cfg: EngineConfig, prompt: string, temperature: number, label: string, signal: AbortSignal | undefined, maxOutputTokens: number): Promise<string> {
   const baseUrl = (cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '');
   const url = `${baseUrl}/chat/completions`;
   const body = {
@@ -361,7 +361,7 @@ async function callOpenAICompatibleRaw(cfg: EngineConfig, prompt: string, temper
     ],
     temperature,
     top_p: 0.9,
-    max_tokens: 300,
+    max_tokens: maxOutputTokens,
   };
   const res = await fetch(url, {
     method: 'POST',
