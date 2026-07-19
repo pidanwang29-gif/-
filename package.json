@@ -4,10 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "node scripts/vite-runtime.mjs dev",
+    "build": "node scripts/vite-runtime.mjs build",
     "lint": "eslint .",
-    "preview": "vite preview",
+    "preview": "node scripts/vite-runtime.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
