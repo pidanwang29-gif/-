@@ -20,13 +20,15 @@ import { AppContext } from '../state';
 import { generateWeChat } from '../generate';
 import { generateRaw } from '../ai';
 import { buildPersonalityAnalysisPrompt } from '../prompts';
+import { toPromptState } from '../case/casePromptAdapter';
 import {
-  CONTACT_STATUS_OPTIONS,
   ATTACHMENT_OPTIONS,
-  ContactStatus,
   AttachmentStyle,
 } from '../types';
 import { OutputCard, EmptyState, ErrorBanner } from './ui';
+import CaseDataForm from './CaseDataForm';
+import WeChatChat from './WeChatChat';
+import EssayAnalysis from './EssayAnalysis';
 
 const COPY_TEXT = `👉 宝贝，为了老师能帮你做个初步评估，你先简单回答这几个基础问题：
 1. 双方年龄
@@ -37,16 +39,6 @@ const COPY_TEXT = `👉 宝贝，为了老师能帮你做个初步评估，你�
 6. 分手多久了
 7. 已做的挽回动作
 8. 双方目前还有哪些联系方式？（正常/仅微信拉黑/全网拉黑/电话拒接）`;
-
-const FIELDS = [
-  { key: 'age', label: '1. 双方年龄', placeholder: '例如：男28，女26' },
-  { key: 'duration', label: '2. 在一起时间', placeholder: '例如：2年半' },
-  { key: 'breakupReason', label: '3. 分手核心原因', placeholder: '例如：性格不合、父母反对' },
-  { key: 'fightTrigger', label: '4. 吵架导火索与频次', placeholder: '例如：回消息慢、家务、前任问题...' },
-  { key: 'whoBrokeUp', label: '5. 谁主动提的分手', placeholder: '例如：男方提的' },
-  { key: 'breakupDays', label: '6. 分手天数/时间', placeholder: '例如：分手12天' },
-  { key: 'actions', label: '7. 已做的挽回动作', placeholder: '例如：送礼物、写长文、微信轰炸' },
-] as const;
 
 interface Props {
   ctx: AppContext;
@@ -123,7 +115,7 @@ export default function WeChatTab({ ctx, onFullLifecycle, fullLifecycleRunning }
     setPersonalityLoading(true);
     setError('');
     try {
-      const raw = await generateRaw(buildPersonalityAnalysisPrompt(state), 0.5);
+      const raw = await generateRaw(buildPersonalityAnalysisPrompt(toPromptState(state)), 0.5);
       const jsonMatch = raw.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         const parsed = JSON.parse(jsonMatch[0]) as {
@@ -155,6 +147,7 @@ export default function WeChatTab({ ctx, onFullLifecycle, fullLifecycleRunning }
     <div className="grid lg:grid-cols-2 gap-4 h-full">
       {/* Left Column - Inputs */}
       <div className="glass-panel p-4 overflow-y-auto scrollbar-thin pr-2 space-y-4 h-[calc(100vh-140px)]">
+        <WeChatChat ctx={ctx} onError={setError} />
         <div className="glass-card p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="section-title">
@@ -186,34 +179,7 @@ export default function WeChatTab({ ctx, onFullLifecycle, fullLifecycleRunning }
             结构化问诊录入
           </h2>
 
-          <div className="grid sm:grid-cols-2 gap-2.5">
-            {FIELDS.map((f) => (
-              <div key={f.key}>
-                <label className="premium-label text-[11px]">{f.label}</label>
-                <input
-                  type="text"
-                  value={state.wechatInputs[f.key]}
-                  onChange={(e) => setWeChatInputs({ [f.key]: e.target.value } as never)}
-                  placeholder={f.placeholder}
-                  className="premium-input text-xs"
-                />
-              </div>
-            ))}
-          </div>
-
-          {/* Contact Status Dropdown */}
-          <div>
-            <label className="premium-label text-[11px]">8. 当前联系方式状态</label>
-            <select
-              value={state.wechatInputs.contactStatus}
-              onChange={(e) => setWeChatInputs({ contactStatus: e.target.value as ContactStatus } as never)}
-              className="premium-input cursor-pointer text-xs"
-            >
-              {CONTACT_STATUS_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
-          </div>
+          <CaseDataForm ctx={ctx} />
 
           {/* Personality Section */}
           <div className="border border-ink-700 rounded-lg p-3 space-y-2.5 bg-ink-750">
@@ -260,16 +226,7 @@ export default function WeChatTab({ ctx, onFullLifecycle, fullLifecycleRunning }
             </div>
           </div>
 
-          <div>
-            <label className="premium-label text-[11px]">9. 案情细节补充 / 聊天截图解析</label>
-            <textarea
-              value={state.wechatInputs.details}
-              onChange={(e) => setWeChatInputs({ details: e.target.value })}
-              placeholder="粘贴客户自述、小作文、或聊天记录文字..."
-              rows={4}
-              className="premium-input resize-y min-h-[90px] text-xs"
-            />
-          </div>
+          <EssayAnalysis ctx={ctx} onError={setError} />
 
           <div>
             <label className="premium-label text-[11px]">上传聊天记录截图</label>

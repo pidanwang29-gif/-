@@ -18,6 +18,7 @@ import {
   buildUpgradeCrisisPrompt,
 } from './prompts';
 import { AppState } from './types';
+import { toPromptState } from './case/casePromptAdapter';
 
 export type StageId = 'wechat' | 'phone' | 'tutor' | 'upgrade';
 
@@ -93,7 +94,7 @@ async function runCards<K extends string>(
 export async function generateWeChat(ctx: AppContext, signal?: AbortSignal): Promise<void> {
   const { state, setWeChatOutputs } = ctx;
   setWeChatOutputs({ personalityAnalysis: '', diagnosis: '', hookScript: '', defenseScript: '' });
-  await runCards(WECHAT_CARDS, state, (key, chunk) => {
+  await runCards(WECHAT_CARDS, toPromptState(state), (key, chunk) => {
     setWeChatOutputs((prev) => ({ ...prev, [key]: prev[key] + chunk }));
   }, signal);
 }
@@ -104,7 +105,7 @@ export async function generatePhone(ctx: AppContext, signal?: AbortSignal): Prom
     deepDiagnosis: '', salesRhythm: '',
     objectionA: '', objectionB: '', objectionC: '', objectionD: '', objectionE: '',
   });
-  await runCards(PHONE_CARDS, state, (key, chunk) => {
+  await runCards(PHONE_CARDS, toPromptState(state), (key, chunk) => {
     setPhoneOutputs((prev) => ({ ...prev, [key]: prev[key] + chunk }));
   }, signal);
 }
@@ -114,7 +115,7 @@ export async function generateTutor(ctx: AppContext, signal?: AbortSignal): Prom
   setTutorOutputs({
     coreFramework: '', deepAnalysis: '', groupScript: '', sevenDayPlan: '', proxyReplies: '', emergencyScript: '',
   });
-  await runCards(TUTOR_CARDS, state, (key, chunk) => {
+  await runCards(TUTOR_CARDS, toPromptState(state), (key, chunk) => {
     setTutorOutputs((prev) => ({ ...prev, [key]: prev[key] + chunk }));
   }, signal);
 }
@@ -124,7 +125,7 @@ export async function generateTutorEmergency(ctx: AppContext, signal?: AbortSign
   setTutorOutputs((prev) => ({ ...prev, emergencyScript: '' }));
   try {
     await generateContent(
-      buildTutorEmergencyPrompt(state),
+      buildTutorEmergencyPrompt(toPromptState(state)),
       0.9,
       (chunk) => {
         setTutorOutputs((prev) => ({ ...prev, emergencyScript: prev.emergencyScript + chunk }));
@@ -139,7 +140,7 @@ export async function generateTutorEmergency(ctx: AppContext, signal?: AbortSign
 export async function generateUpgrade(ctx: AppContext, signal?: AbortSignal): Promise<void> {
   const { state, setUpgradeOutputs } = ctx;
   setUpgradeOutputs({ valueScript: '', crisisScript: '' });
-  await runCards(UPGRADE_CARDS, state, (key, chunk) => {
+  await runCards(UPGRADE_CARDS, toPromptState(state), (key, chunk) => {
     setUpgradeOutputs((prev) => ({ ...prev, [key]: prev[key] + chunk }));
   }, signal);
 }

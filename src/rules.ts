@@ -39,7 +39,7 @@ function isFrequentFighting(fightStr: string): boolean {
 }
 
 export function evaluateRules(state: AppState): RuleResult {
-  const w = state.wechatInputs;
+  const w = { ...state.wechatInputs, ...state.caseData };
   const t = state.tutorInputs;
   const u = state.upgradeInputs;
   const alerts: string[] = [];

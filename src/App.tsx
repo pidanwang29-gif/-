@@ -9,6 +9,7 @@ import PhoneTab from './components/PhoneTab';
 import TutorTab from './components/TutorTab';
 import UpgradeTab from './components/UpgradeTab';
 import LifecycleProgress from './components/LifecycleProgress';
+import CaseActions from './components/CaseActions';
 import { loadSettings, ENGINE_LABELS, EngineId } from './ai';
 import { generateFullLifecycle, StageStatus } from './generate';
 
@@ -38,7 +39,7 @@ const TAB_META: Record<TabId, { title: string; subtitle: string; icon: React.Rea
 function App() {
   const ctx = useAppState();
   const [unlocked, setUnlocked] = useState(isUnlocked());
-  const [activeTab, setActiveTab] = useState<TabId>('wechat');
+  const [activeTab, setActiveTab] = useState<TabId>(ctx.state.caseWorkspace.activeTab || 'wechat');
   const [activeEngine, setActiveEngine] = useState<EngineId>(loadSettings().activeEngine);
   const [lifecycleStages, setLifecycleStages] = useState<StageStatus[]>([]);
   const [lifecycleActive, setLifecycleActive] = useState(false);
@@ -47,6 +48,12 @@ function App() {
   useEffect(() => {
     document.title = `LoveEngine · ${TAB_META[activeTab].title}`;
   }, [activeTab]);
+
+  useEffect(() => {
+    if (ctx.state.caseWorkspace.activeTab !== activeTab) {
+      setActiveTab(ctx.state.caseWorkspace.activeTab);
+    }
+  }, [activeTab, ctx.state.caseWorkspace.activeTab]);
 
   useEffect(() => {
     const sync = () => setActiveEngine(loadSettings().activeEngine);
@@ -68,9 +75,15 @@ function App() {
   const handleLoadProfile = useCallback(
     (state: AppState) => {
       ctx.loadEntireState(state);
+      setActiveTab(state.caseWorkspace?.activeTab || 'wechat');
     },
     [ctx]
   );
+
+  const handleTabChange = useCallback((tab: TabId) => {
+    setActiveTab(tab);
+    ctx.setCaseWorkspace({ activeTab: tab });
+  }, [ctx]);
 
   const handleFullLifecycle = useCallback(async () => {
     if (lifecycleActive) return;
@@ -103,7 +116,7 @@ function App() {
     <div className="h-screen flex flex-col lg:flex-row overflow-hidden">
       <Sidebar
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={handleTabChange}
         onLock={handleLock}
         currentState={ctx.state}
         onLoadProfile={handleLoadProfile}
@@ -125,6 +138,7 @@ function App() {
               </div>
             </div>
             <div className="hidden sm:flex items-center gap-2.5 text-xs text-ink-400">
+              <CaseActions ctx={ctx} />
               <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-ink-800 border border-ink-700">
                 <Cpu size={11} className="text-accent-600" />
                 <span className="text-ink-200 font-medium">{ENGINE_LABELS[activeEngine]}</span>

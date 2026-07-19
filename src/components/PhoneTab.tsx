@@ -33,7 +33,7 @@ export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
   const [openObjection, setOpenObjection] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const w = state.wechatInputs;
+  const w = { ...state.wechatInputs, ...state.caseData };
 
   const handleGenerate = useCallback(async () => {
     setLoading(true);

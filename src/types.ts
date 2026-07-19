@@ -5,6 +5,43 @@ export type AttachmentStyle = '' | 'anxious' | 'secure' | 'avoidant' | 'fearful'
 
 export type PhysicalLeverage = 'none' | 'pet' | 'valuables' | 'debt' | 'lease' | 'workplace';
 export type SocialBonds = 'none' | 'parents_good' | 'mutual_friend';
+export type CaseFieldSource = 'empty' | 'manual' | 'chat-ai' | 'essay-ai';
+
+export interface CaseData {
+  age: string;
+  duration: string;
+  breakupReason: string;
+  fightTrigger: string;
+  whoBrokeUp: string;
+  breakupDays: string;
+  actions: string;
+  contactStatus: ContactStatus;
+}
+
+export type CaseFieldSources = Record<keyof CaseData, CaseFieldSource>;
+
+export interface ChatMessage {
+  id: string;
+  side: 'self' | 'other';
+  text: string;
+  sentAt: number;
+}
+
+export interface AnalysisResult {
+  identified: string[];
+  missing: string[];
+  nextQuestions: string[];
+  suggestedReply?: string;
+}
+
+export interface CaseWorkspace {
+  activeTab: TabId;
+  chatMessages: ChatMessage[];
+  chatDraft: string;
+  essay: string;
+  chatAnalysis: AnalysisResult | null;
+  essayAnalysis: AnalysisResult | null;
+}
 
 export const CONTACT_STATUS_OPTIONS: { value: ContactStatus; label: string }[] = [
   { value: 'normal', label: '微信正常' },
@@ -118,6 +155,10 @@ export interface UpgradeOutputs {
 }
 
 export interface AppState {
+  version: 2;
+  caseData: CaseData;
+  caseFieldSources: CaseFieldSources;
+  caseWorkspace: CaseWorkspace;
   wechatInputs: WeChatInputs;
   wechatOutputs: WeChatOutputs;
   phoneInputs: PhoneInputs;
@@ -127,6 +168,37 @@ export interface AppState {
   upgradeInputs: UpgradeInputs;
   upgradeOutputs: UpgradeOutputs;
 }
+
+export const DEFAULT_CASE_DATA: CaseData = {
+  age: '',
+  duration: '',
+  breakupReason: '',
+  fightTrigger: '',
+  whoBrokeUp: '',
+  breakupDays: '',
+  actions: '',
+  contactStatus: 'normal',
+};
+
+export const DEFAULT_CASE_FIELD_SOURCES: CaseFieldSources = {
+  age: 'empty',
+  duration: 'empty',
+  breakupReason: 'empty',
+  fightTrigger: 'empty',
+  whoBrokeUp: 'empty',
+  breakupDays: 'empty',
+  actions: 'empty',
+  contactStatus: 'empty',
+};
+
+export const DEFAULT_CASE_WORKSPACE: CaseWorkspace = {
+  activeTab: 'wechat',
+  chatMessages: [],
+  chatDraft: '',
+  essay: '',
+  chatAnalysis: null,
+  essayAnalysis: null,
+};
 
 export const DEFAULT_WECHAT_INPUTS: WeChatInputs = {
   age: '',
@@ -203,6 +275,10 @@ export const DEFAULT_UPGRADE_OUTPUTS: UpgradeOutputs = {
 };
 
 export const DEFAULT_STATE: AppState = {
+  version: 2,
+  caseData: DEFAULT_CASE_DATA,
+  caseFieldSources: DEFAULT_CASE_FIELD_SOURCES,
+  caseWorkspace: DEFAULT_CASE_WORKSPACE,
   wechatInputs: DEFAULT_WECHAT_INPUTS,
   wechatOutputs: DEFAULT_WECHAT_OUTPUTS,
   phoneInputs: DEFAULT_PHONE_INPUTS,
