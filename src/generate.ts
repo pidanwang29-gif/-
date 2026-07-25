@@ -1,26 +1,20 @@
 import { AppContext } from './state';
 import { generateContent } from './ai';
 import {
-  buildWeChatPersonalityPrompt,
-  buildWeChatDiagnosisPrompt,
-  buildWeChatHookScriptPrompt,
-  buildWeChatDefensePrompt,
   buildPhoneDiagnosisPrompt,
   buildPhoneRhythmPrompt,
   buildPhoneObjectionPrompt,
-  buildTutorFrameworkPrompt,
-  buildTutorAnalysisPrompt,
-  buildTutorGroupScriptPrompt,
-  buildTutorSevenDayPrompt,
-  buildTutorProxyRepliesPrompt,
   buildTutorEmergencyPrompt,
   buildUpgradeValueScriptPrompt,
   buildUpgradeCrisisPrompt,
 } from './prompts';
-import { AppState } from './types';
+import { AppState, StrategyReevaluationRequest, TacticalPlan } from './types';
 import { toPromptState } from './case/casePromptAdapter';
+import { buildPhoneIntelligencePatch } from './customer/phoneIntelligence';
+import { mapTacticalPlanToCurrentTutorStrategy } from './tutor/tutorStrategyAnalysis';
+import { generateTutorDecisionPipeline, TutorDecisionPipelineResult } from './tutor/tutorDecisionPipeline';
 
-export type StageId = 'wechat' | 'phone' | 'tutor' | 'upgrade';
+export type StageId = 'phone' | 'tutor' | 'upgrade';
 
 export interface StageStatus {
   id: StageId;
@@ -34,23 +28,14 @@ export interface FullLifecycleCallbacks {
   signal?: AbortSignal;
 }
 
-type WeChatKey = 'personalityAnalysis' | 'diagnosis' | 'hookScript' | 'defenseScript';
 type PhoneKey = 'deepDiagnosis' | 'salesRhythm' | 'objectionA' | 'objectionB' | 'objectionC' | 'objectionD' | 'objectionE';
-type TutorKey = 'coreFramework' | 'deepAnalysis' | 'groupScript' | 'sevenDayPlan' | 'proxyReplies';
 type UpgradeKey = 'valueScript' | 'crisisScript';
 
 interface CardDef<K extends string> {
   key: K;
-  build: (s: AppState) => string;
+  build: (s: AppState, pipeline?: TutorDecisionPipelineResult) => string;
   temp: number;
 }
-
-const WECHAT_CARDS: CardDef<WeChatKey>[] = [
-  { key: 'personalityAnalysis', build: buildWeChatPersonalityPrompt, temp: 0.85 },
-  { key: 'diagnosis', build: buildWeChatDiagnosisPrompt, temp: 0.85 },
-  { key: 'hookScript', build: buildWeChatHookScriptPrompt, temp: 0.9 },
-  { key: 'defenseScript', build: buildWeChatDefensePrompt, temp: 0.85 },
-];
 
 const PHONE_CARDS: CardDef<PhoneKey>[] = [
   { key: 'deepDiagnosis', build: buildPhoneDiagnosisPrompt, temp: 0.85 },
@@ -60,14 +45,6 @@ const PHONE_CARDS: CardDef<PhoneKey>[] = [
   { key: 'objectionC', build: (s) => buildPhoneObjectionPrompt(s, 'C'), temp: 0.88 },
   { key: 'objectionD', build: (s) => buildPhoneObjectionPrompt(s, 'D'), temp: 0.88 },
   { key: 'objectionE', build: (s) => buildPhoneObjectionPrompt(s, 'E'), temp: 0.88 },
-];
-
-const TUTOR_CARDS: CardDef<TutorKey>[] = [
-  { key: 'coreFramework', build: buildTutorFrameworkPrompt, temp: 0.9 },
-  { key: 'deepAnalysis', build: buildTutorAnalysisPrompt, temp: 0.85 },
-  { key: 'groupScript', build: buildTutorGroupScriptPrompt, temp: 0.88 },
-  { key: 'sevenDayPlan', build: buildTutorSevenDayPrompt, temp: 0.88 },
-  { key: 'proxyReplies', build: buildTutorProxyRepliesPrompt, temp: 0.92 },
 ];
 
 const UPGRADE_CARDS: CardDef<UpgradeKey>[] = [
@@ -91,50 +68,69 @@ async function runCards<K extends string>(
 
 // ---------- Per-tab generation ----------
 
-export async function generateWeChat(ctx: AppContext, signal?: AbortSignal): Promise<void> {
-  const { state, setWeChatOutputs } = ctx;
-  setWeChatOutputs({ personalityAnalysis: '', diagnosis: '', hookScript: '', defenseScript: '' });
-  await runCards(WECHAT_CARDS, toPromptState(state), (key, chunk) => {
-    setWeChatOutputs((prev) => ({ ...prev, [key]: prev[key] + chunk }));
-  }, signal);
-}
-
 export async function generatePhone(ctx: AppContext, signal?: AbortSignal): Promise<void> {
-  const { state, setPhoneOutputs } = ctx;
+  const { state, setPhoneOutputs, setCustomerIntelligence } = ctx;
+  const generated: AppState['phoneOutputs'] = {
+    deepDiagnosis: '', salesRhythm: '',
+    objectionA: '', objectionB: '', objectionC: '', objectionD: '', objectionE: '',
+  };
   setPhoneOutputs({
     deepDiagnosis: '', salesRhythm: '',
     objectionA: '', objectionB: '', objectionC: '', objectionD: '', objectionE: '',
   });
   await runCards(PHONE_CARDS, toPromptState(state), (key, chunk) => {
+    generated[key] += chunk;
     setPhoneOutputs((prev) => ({ ...prev, [key]: prev[key] + chunk }));
   }, signal);
+  try {
+    setCustomerIntelligence((current) =>
+      buildPhoneIntelligencePatch(current, state.caseData, state.phoneInputs, generated)
+    );
+  } catch {
+    // Customer intelligence is an isolated secondary update. Phone output remains valid.
+  }
 }
 
 export async function generateTutor(ctx: AppContext, signal?: AbortSignal): Promise<void> {
-  const { state, setTutorOutputs } = ctx;
-  setTutorOutputs({
-    coreFramework: '', deepAnalysis: '', groupScript: '', sevenDayPlan: '', proxyReplies: '', emergencyScript: '',
-  });
-  await runCards(TUTOR_CARDS, toPromptState(state), (key, chunk) => {
-    setTutorOutputs((prev) => ({ ...prev, [key]: prev[key] + chunk }));
-  }, signal);
+  const { state, setTacticalPlan, setCurrentTutorStrategy } = ctx;
+  const promptState = toPromptState(state);
+  const pipeline = await generateTutorDecisionPipeline(promptState, signal);
+  setTacticalPlan(pipeline.tacticalPlan);
+  setCurrentTutorStrategy(mapTacticalPlanToCurrentTutorStrategy(promptState, pipeline.tacticalPlan));
+}
+
+export async function reevaluateTutorStrategy(
+  ctx: AppContext,
+  request: StrategyReevaluationRequest,
+  signal?: AbortSignal,
+): Promise<TacticalPlan> {
+  const promptState = toPromptState(ctx.state);
+  const pipeline = await generateTutorDecisionPipeline(promptState, signal, request);
+  ctx.setTacticalPlan(pipeline.tacticalPlan);
+  ctx.setCurrentTutorStrategy(mapTacticalPlanToCurrentTutorStrategy(promptState, pipeline.tacticalPlan));
+  return pipeline.tacticalPlan;
 }
 
 export async function generateTutorEmergency(ctx: AppContext, signal?: AbortSignal): Promise<void> {
   const { state, setTutorOutputs } = ctx;
+  let emergencyScript = '';
+  let generatedSuccessfully = false;
   setTutorOutputs((prev) => ({ ...prev, emergencyScript: '' }));
   try {
     await generateContent(
       buildTutorEmergencyPrompt(toPromptState(state)),
       0.9,
       (chunk) => {
+        emergencyScript += chunk;
         setTutorOutputs((prev) => ({ ...prev, emergencyScript: prev.emergencyScript + chunk }));
       },
       signal
     );
+    generatedSuccessfully = true;
   } catch {
     // handled by caller
   }
+  if (!generatedSuccessfully) return;
 }
 
 export async function generateUpgrade(ctx: AppContext, signal?: AbortSignal): Promise<void> {
@@ -148,7 +144,6 @@ export async function generateUpgrade(ctx: AppContext, signal?: AbortSignal): Pr
 // ---------- Full lifecycle ----------
 
 export const STAGE_LABELS: Record<StageId, string> = {
-  wechat: '微信诊断',
   phone: '电话攻坚',
   tutor: '导师交付',
   upgrade: '升级套餐',
@@ -159,7 +154,6 @@ export async function generateFullLifecycle(
   callbacks: FullLifecycleCallbacks
 ): Promise<void> {
   const stages: StageStatus[] = [
-    { id: 'wechat', label: STAGE_LABELS.wechat, status: 'pending' },
     { id: 'phone', label: STAGE_LABELS.phone, status: 'pending' },
     { id: 'tutor', label: STAGE_LABELS.tutor, status: 'pending' },
     { id: 'upgrade', label: STAGE_LABELS.upgrade, status: 'pending' },
@@ -175,16 +169,6 @@ export async function generateFullLifecycle(
   };
 
   emit();
-
-  setStage('wechat', 'running');
-  try {
-    await generateWeChat(ctx, callbacks.signal);
-    setStage('wechat', 'done');
-  } catch (e) {
-    setStage('wechat', 'error', e instanceof Error ? e.message : String(e));
-    emit();
-    return;
-  }
 
   for (const stageId of ['phone', 'tutor', 'upgrade'] as StageId[]) {
     setStage(stageId, 'running');

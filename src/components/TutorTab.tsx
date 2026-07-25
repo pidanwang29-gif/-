@@ -2,19 +2,18 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   GraduationCap,
   Target,
-  Brain,
   MessageSquare,
   CalendarDays,
-  Umbrella,
   Zap,
   Info,
   Lock,
-  Unlock,
   AlertTriangle,
   Siren,
   Loader2,
   Clock,
   Send,
+  Smartphone,
+  ArrowLeft,
 } from 'lucide-react';
 import { AppContext } from '../state';
 import { generateTutor, generateTutorEmergency } from '../generate';
@@ -28,6 +27,7 @@ import {
 } from '../types';
 import { CopyButton, EmptyState, ErrorBanner } from './ui';
 import HistoryDrawer, { HistoryEntry } from './HistoryDrawer';
+import TutorChat from './TutorChat';
 
 interface Props {
   ctx: AppContext;
@@ -35,12 +35,13 @@ interface Props {
 }
 
 export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
-  const { state, setTutorInputs, setTutorOutputs } = ctx;
+  const { state, setTutorInputs } = ctx;
   const [loading, setLoading] = useState(false);
   const [emergencyLoading, setEmergencyLoading] = useState(false);
   const [error, setError] = useState('');
   const [streaming, setStreaming] = useState<Record<string, boolean>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const rules = useMemo(() => evaluateRules(state), [state]);
@@ -65,28 +66,16 @@ export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
     setLoading(true);
     setError('');
     abortRef.current = new AbortController();
-    setStreaming({
-      coreFramework: true, deepAnalysis: true, groupScript: true,
-      sevenDayPlan: true, proxyReplies: true,
-    });
-    if (state.tutorInputs.scheduleLocked && state.tutorOutputs.sevenDayPlan) {
-      setTutorInputs({ lockedSchedule: state.tutorOutputs.sevenDayPlan });
-    }
+    setStreaming({ tacticalPlan: true });
     try {
       await generateTutor(ctx, abortRef.current.signal);
-      if (state.tutorInputs.scheduleLocked && state.tutorInputs.lockedSchedule) {
-        setTutorOutputs((prev) => ({ ...prev, sevenDayPlan: state.tutorInputs.lockedSchedule }));
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : '生成失败，请检查 API Key 和网络。');
     } finally {
-      setStreaming({
-        coreFramework: false, deepAnalysis: false, groupScript: false,
-        sevenDayPlan: false, proxyReplies: false,
-      });
+      setStreaming({ tacticalPlan: false });
       setLoading(false);
     }
-  }, [ctx, state.tutorInputs, state.tutorOutputs, setTutorInputs, setTutorOutputs]);
+  }, [ctx]);
 
   const handleEmergency = useCallback(async () => {
     setEmergencyLoading(true);
@@ -100,21 +89,20 @@ export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
     }
   }, [ctx]);
 
-  const handleToggleLock = useCallback(() => {
-    if (rules.circuitBreaker) return;
-    const newLocked = !state.tutorInputs.scheduleLocked;
-    setTutorInputs({
-      scheduleLocked: newLocked,
-      lockedSchedule: newLocked ? state.tutorOutputs.sevenDayPlan : '',
-    });
-  }, [state.tutorInputs, state.tutorOutputs, setTutorInputs, rules.circuitBreaker]);
+  const hasOutput = Boolean(state.tacticalPlan);
 
-  const hasOutput =
-    state.tutorOutputs.coreFramework ||
-    state.tutorOutputs.deepAnalysis ||
-    state.tutorOutputs.groupScript ||
-    state.tutorOutputs.sevenDayPlan ||
-    state.tutorOutputs.proxyReplies;
+  if (chatOpen) {
+    return (
+      <div className="h-full space-y-3 overflow-hidden">
+        <button type="button" onClick={() => setChatOpen(false)} className="btn-ghost text-xs">
+          <ArrowLeft size={14} /> 返回导师交付工作台
+        </button>
+        <div className="h-[calc(100%-44px)]">
+          <TutorChat ctx={ctx} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="grid lg:grid-cols-2 gap-4 h-full">
@@ -142,6 +130,10 @@ export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
             <span>历史日志 ({historyEntries.length})</span>
           </button>
         </div>
+
+        <button type="button" onClick={() => setChatOpen(true)} className="btn-gold w-full text-sm">
+          <Smartphone size={15} /> 进入导师陪跑手机
+        </button>
 
         {/* Rule + Risk Alerts */}
         {rules.alerts.length + rules.riskAlerts.length > 0 && (
@@ -328,7 +320,7 @@ export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
 
       {/* Right Column - Outputs */}
       <div className="space-y-3 overflow-y-auto scrollbar-thin pr-2 h-[calc(100vh-140px)]">
-        {!hasOutput && !loading && !streaming.coreFramework && !state.tutorOutputs.emergencyScript && (
+        {!hasOutput && !loading && !streaming.tacticalPlan && !state.tutorOutputs.emergencyScript && (
           <div className="glass-panel">
             <EmptyState
               icon={<GraduationCap size={40} />}
@@ -354,123 +346,70 @@ export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
           </div>
         )}
 
-        {(state.tutorOutputs.coreFramework || streaming.coreFramework) && (
-          <div className="relative overflow-hidden rounded-xl border border-gold-500/40 bg-amber-50 p-4 space-y-2.5 animate-slide-up shadow-sm">
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-gold-500 via-accent-500 to-gold-500" />
-            <div className="flex items-center justify-between pt-0.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-gold-600">
-                <Target size={16} />
-                🎯 核心操盘框架与落地手法
+        {streaming.tacticalPlan && !state.tacticalPlan && (
+          <div className="glass-panel p-5 space-y-3">
+            <div className="skeleton-line w-full" />
+            <div className="skeleton-line w-11/12" />
+            <div className="skeleton-line w-4/5" />
+          </div>
+        )}
+
+        {state.tacticalPlan && (
+          <>
+            <div className="glass-card p-4 space-y-3 border-amber-200">
+              <h3 className="section-title"><Target size={16} className="text-gold-600" />战略报告</h3>
+              <div className="grid gap-2 sm:grid-cols-2 text-sm text-ink-100">
+                <p><span className="font-semibold">当前关系判断：</span>{state.tacticalPlan.strategyReport.relationshipAssessment || '暂无'}</p>
+                <p><span className="font-semibold">当前局势：</span>{state.tacticalPlan.strategyReport.currentSituation || '暂无'}</p>
+                <p><span className="font-semibold">当前阶段：</span>{state.tacticalPlan.strategyReport.currentPhase}</p>
+                <p><span className="font-semibold">核心矛盾：</span>{state.tacticalPlan.strategyReport.coreProblem || '暂无'}</p>
+                <p><span className="font-semibold">战略选择：</span>{state.tacticalPlan.strategyReport.selectedStrategy}</p>
               </div>
-              {state.tutorOutputs.coreFramework && !streaming.coreFramework && (
-                <CopyButton text={state.tutorOutputs.coreFramework} />
-              )}
+              <p className="text-sm leading-relaxed text-ink-200"><span className="font-semibold">判断依据：</span>{state.tacticalPlan.strategyReport.strategyReason}</p>
+              <p className="text-sm leading-relaxed text-emerald-700"><span className="font-semibold">支持证据：</span>{state.tacticalPlan.strategyReport.supportingEvidence.join('；') || '暂无'}</p>
+              <p className="text-sm leading-relaxed text-amber-700"><span className="font-semibold">反向证据：</span>{state.tacticalPlan.strategyReport.contradictingEvidence.join('；') || '暂无'}</p>
+              <p className="text-sm leading-relaxed text-red-700"><span className="font-semibold">风险：</span>{state.tacticalPlan.strategyReport.risks.join('；') || '暂无'}</p>
+              <p className="text-sm leading-relaxed text-ink-400"><span className="font-semibold">不确定因素：</span>{state.tacticalPlan.strategyReport.uncertainFactors.join('；') || '暂无'}</p>
             </div>
-            {streaming.coreFramework && !state.tutorOutputs.coreFramework ? (
+
+            <div className="glass-card p-4 space-y-3 border-sky-200">
+              <h3 className="section-title"><CalendarDays size={16} className="text-sky-600" />执行计划</h3>
+              <div className="grid gap-2 sm:grid-cols-2 text-sm text-ink-100">
+                <p><span className="font-semibold">阶段窗口：</span>{state.tacticalPlan.executionPlan.phaseWindow || '暂无'}</p>
+                <p><span className="font-semibold">战略目标：</span>{state.tacticalPlan.executionPlan.strategicGoal || '暂无'}</p>
+                <p><span className="font-semibold">进入条件：</span>{state.tacticalPlan.executionPlan.entryConditions.join('；') || '暂无'}</p>
+                <p><span className="font-semibold">转换条件：</span>{state.tacticalPlan.executionPlan.exitConditions.join('；') || '暂无'}</p>
+              </div>
               <div className="space-y-2">
-                <div className="skeleton-line w-full" />
-                <div className="skeleton-line w-11/12" />
-                <div className="skeleton-line w-4/5" />
+                {state.tacticalPlan.executionPlan.dayPlan.map((day) => (
+                  <div key={day.day} className="rounded-lg border border-sky-100 bg-sky-50 p-3 text-sm text-ink-100">
+                    <p className="font-bold text-sky-700">{day.day} · {day.objective}</p>
+                    <p className="mt-1">动作：{day.action || '暂无'}</p>
+                    <p className="mt-1 text-red-700">限制：{day.restrictions.join('；') || '暂无'}</p>
+                    <p className="mt-1 text-ink-400">预期：{day.expectedOutcome || '暂无'}</p>
+                  </div>
+                ))}
               </div>
-            ) : (
-              <div className="text-sm leading-relaxed text-ink-100 whitespace-pre-wrap">
-                {state.tutorOutputs.coreFramework}
-                {streaming.coreFramework && <span className="inline-block w-1.5 h-4 bg-gold-500 ml-0.5 animate-pulse" />}
+            </div>
+
+            <div className="glass-card p-4 space-y-3 border-emerald-200">
+              <h3 className="section-title"><MessageSquare size={16} className="text-emerald-600" />沟通执行</h3>
+              <p className="text-sm text-ink-100"><span className="font-semibold">聊天原则：</span>{state.tacticalPlan.communicationGuide.communicationPrinciples.join('；') || '暂无'}</p>
+              <p className="text-sm text-ink-100"><span className="font-semibold">回复方向：</span>{state.tacticalPlan.communicationGuide.replyDirection.join('；') || '暂无'}</p>
+              <p className="text-sm text-ink-100"><span className="font-semibold">情绪边界：</span>{state.tacticalPlan.communicationGuide.emotionalBoundary.join('；') || '暂无'}</p>
+              <p className="text-sm text-red-700"><span className="font-semibold">禁止表达：</span>{state.tacticalPlan.communicationGuide.prohibitedReplies.join('；') || '暂无'}</p>
+              <div className="space-y-2">
+                {state.tacticalPlan.communicationGuide.scenarioHandling.map((item, index) => (
+                  <div key={`${item.scenario}_${index}`} className="rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-sm">
+                    <p className="font-semibold text-emerald-700">{item.scenario || '场景处理'}</p>
+                    <p className="mt-1 text-ink-100">{item.guidance}</p>
+                  </div>
+                ))}
               </div>
-            )}
-          </div>
+            </div>
+          </>
         )}
 
-        {(state.tutorOutputs.deepAnalysis || streaming.deepAnalysis) && (
-          <StreamingCard
-            title="局势研判：前任心理潜台词脱水与危机窗口拦截"
-            icon={<Brain size={16} />}
-            content={state.tutorOutputs.deepAnalysis}
-            streaming={streaming.deepAnalysis}
-            accent="accent"
-          />
-        )}
-
-        {/* 7-Day Plan with Lock Toggle — always mounted */}
-        <div className="glass-card p-4 space-y-2.5 animate-slide-up relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-sky-500 to-sky-600" />
-          <div className="flex items-center justify-between pt-0.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <CalendarDays size={16} className="text-sky-600" />
-              <span className="text-sm font-bold text-ink-100 truncate">手把手带练：定制化7天破冰破局排期</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={handleToggleLock}
-                disabled={rules.circuitBreaker}
-                className={`flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-md border font-semibold transition-all ${
-                  rules.circuitBreaker
-                    ? 'bg-red-50 border-red-200 text-ink-400 cursor-not-allowed'
-                    : state.tutorInputs.scheduleLocked
-                      ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
-                      : 'bg-blue-50/50 border-blue-200 text-blue-600 hover:bg-blue-100 hover:border-blue-300'
-                }`}
-                title={rules.circuitBreaker ? '熔断锁激活·排期已清空' : state.tutorInputs.scheduleLocked ? '已锁定·更新时保留' : '点击锁定排期'}
-              >
-                {state.tutorInputs.scheduleLocked || rules.circuitBreaker ? <Lock size={11} /> : <Unlock size={11} />}
-                {rules.circuitBreaker ? '已熔断' : state.tutorInputs.scheduleLocked ? '已锁定' : '🔒 锁定当前主干排期'}
-              </button>
-              {state.tutorOutputs.sevenDayPlan && !streaming.sevenDayPlan && (
-                <CopyButton text={state.tutorOutputs.sevenDayPlan} />
-              )}
-            </div>
-          </div>
-          {rules.circuitBreaker && !streaming.sevenDayPlan ? (
-            <div className="py-4 text-center">
-              <span className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 px-3 py-1.5 rounded animate-pulse inline-block">
-                [⚠️ 7天排期表被系统强制清空隔离]
-              </span>
-              <p className="text-[11px] text-ink-400 mt-2">未来 72 小时属于司法/人身绝对防御期，禁止任何前端形式的撩拨动作。</p>
-            </div>
-          ) : streaming.sevenDayPlan && !state.tutorOutputs.sevenDayPlan ? (
-            <div className="space-y-2">
-              <div className="skeleton-line w-full" />
-              <div className="skeleton-line w-11/12" />
-              <div className="skeleton-line w-4/5" />
-            </div>
-          ) : !state.tutorOutputs.sevenDayPlan ? (
-            <div className="py-6 text-center">
-              <p className="text-xs text-ink-400 leading-relaxed">
-                点击左侧"更新此阶段方案"后，系统将根据当前羁绊、抓手与阶段生成定制化 7 天行动排期。
-              </p>
-            </div>
-          ) : (
-            <div className="text-sm leading-relaxed text-ink-200 whitespace-pre-wrap">
-              {state.tutorOutputs.sevenDayPlan}
-              {streaming.sevenDayPlan && <span className="inline-block w-1.5 h-4 bg-sky-500 ml-0.5 animate-pulse" />}
-              {state.tutorInputs.scheduleLocked && !streaming.sevenDayPlan && (
-                <div className="mt-2 text-[11px] text-blue-600 flex items-center gap-1">
-                  <Lock size={10} /> 本排期已锁定，更新方案时将保留此版本
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {(state.tutorOutputs.groupScript || streaming.groupScript) && (
-          <StreamingCard
-            title="导师立规矩与即时价值对冲补偿"
-            icon={<MessageSquare size={16} />}
-            content={state.tutorOutputs.groupScript}
-            streaming={streaming.groupScript}
-            accent="emerald"
-          />
-        )}
-
-        {(state.tutorOutputs.proxyReplies || streaming.proxyReplies) && (
-          <StreamingCard
-            title="实时代聊聊天/复联申请决策伞"
-            icon={<Umbrella size={16} />}
-            content={state.tutorOutputs.proxyReplies}
-            streaming={streaming.proxyReplies}
-            accent="gold"
-          />
-        )}
       </div>
 
       <HistoryDrawer
@@ -478,60 +417,6 @@ export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
         onClose={() => setDrawerOpen(false)}
         entries={historyEntries}
       />
-    </div>
-  );
-}
-
-function StreamingCard({
-  title,
-  icon,
-  content,
-  streaming,
-  accent,
-}: {
-  title: string;
-  icon: React.ReactNode;
-  content: string;
-  streaming?: boolean;
-  accent: 'accent' | 'gold' | 'emerald' | 'sky' | 'red';
-}) {
-  const accentText: Record<string, string> = {
-    accent: 'text-accent-600',
-    gold: 'text-gold-600',
-    emerald: 'text-emerald-600',
-    sky: 'text-sky-600',
-    red: 'text-red-600',
-  };
-  const accentBar: Record<string, string> = {
-    accent: 'from-accent-500 to-accent-600',
-    gold: 'from-gold-500 to-gold-600',
-    emerald: 'from-emerald-500 to-emerald-600',
-    sky: 'from-sky-500 to-sky-600',
-    red: 'from-red-500 to-red-600',
-  };
-
-  return (
-    <div className="glass-card p-4 space-y-2.5 animate-slide-up relative overflow-hidden">
-      <div className={`absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r ${accentBar[accent]}`} />
-      <div className="flex items-center justify-between pt-0.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className={accentText[accent]}>{icon}</span>
-          <span className="text-sm font-bold text-ink-100 truncate">{title}</span>
-        </div>
-        {content && !streaming && <CopyButton text={content} />}
-      </div>
-      {streaming && !content ? (
-        <div className="space-y-2">
-          <div className="skeleton-line w-full" />
-          <div className="skeleton-line w-11/12" />
-          <div className="skeleton-line w-4/5" />
-        </div>
-      ) : (
-        <div className="text-sm leading-relaxed text-ink-200 whitespace-pre-wrap">
-          {content}
-          {streaming && <span className="inline-block w-1.5 h-4 bg-accent-500 ml-0.5 animate-pulse" />}
-        </div>
-      )}
     </div>
   );
 }

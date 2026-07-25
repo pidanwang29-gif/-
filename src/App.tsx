@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MessageCircle, Phone, GraduationCap, TrendingUp, Cpu } from 'lucide-react';
+import { MessageCircle, Phone, GraduationCap, TrendingUp, Cpu, UserRoundSearch } from 'lucide-react';
 import { useAppState } from './state';
 import { TabId, AppState } from './types';
 import PasswordLock, { isUnlocked, lockApp } from './components/PasswordLock';
@@ -8,6 +8,7 @@ import WeChatTab from './components/WeChatTab';
 import PhoneTab from './components/PhoneTab';
 import TutorTab from './components/TutorTab';
 import UpgradeTab from './components/UpgradeTab';
+import CustomerProfileTab from './components/CustomerProfileTab';
 import LifecycleProgress from './components/LifecycleProgress';
 import CaseActions from './components/CaseActions';
 import { loadSettings, ENGINE_LABELS, EngineId } from './ai';
@@ -18,6 +19,11 @@ const TAB_META: Record<TabId, { title: string; subtitle: string; icon: React.Rea
     title: '微信探需工作台',
     subtitle: 'WeChat Inquiry · 初诊诊断与预约钩子',
     icon: <MessageCircle size={18} />,
+  },
+  profile: {
+    title: '用户画像',
+    subtitle: 'Customer Intelligence · 统一客户认知视图',
+    icon: <UserRoundSearch size={18} />,
   },
   phone: {
     title: '电话攻坚工作台',
@@ -170,6 +176,9 @@ function App() {
                 onFullLifecycle={handleFullLifecycle}
                 fullLifecycleRunning={lifecycleActive}
               />
+            )}
+            {activeTab === 'profile' && (
+              <CustomerProfileTab intelligence={ctx.state.customerIntelligence} />
             )}
             {activeTab === 'phone' && (
               <PhoneTab ctx={ctx} fullLifecycleRunning={lifecycleActive} />

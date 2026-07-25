@@ -6,9 +6,6 @@ export function toPromptState(state: AppState): AppState {
     wechatInputs: {
       ...state.wechatInputs,
       ...state.caseData,
-      details: '',
-      fileName: null,
-      fileDataUrl: null,
     },
   };
 }

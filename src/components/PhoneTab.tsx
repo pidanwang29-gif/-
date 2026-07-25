@@ -109,12 +109,6 @@ export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
                 ) : (
                   <p className="text-xs text-ink-400 text-center py-3">微信端尚未录入线索，请先在 TAB 1 填写。</p>
                 )}
-                {w.details && (
-                  <div className="bg-ink-900/60 border border-ink-700/50 rounded-lg p-2.5">
-                    <p className="text-[10px] uppercase tracking-wider text-ink-500 font-semibold mb-0.5">案情细节补充</p>
-                    <p className="text-xs text-ink-200 leading-relaxed whitespace-pre-wrap">{w.details}</p>
-                  </div>
-                )}
               </div>
             </div>
           </div>

@@ -20,6 +20,7 @@ import {
   Trash2,
   PanelLeftClose,
   PanelLeftOpen,
+  UserRoundSearch,
 } from 'lucide-react';
 import { TabId, AppState } from '../types';
 import {
@@ -29,6 +30,7 @@ import {
   ENGINE_LABELS,
   loadSettings,
   saveSettings,
+  testDeepSeekConnection,
 } from '../ai';
 import { ClientProfile, loadProfiles, saveProfile, deleteProfile } from '../profiles';
 
@@ -48,6 +50,7 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode; desc: string }[] 
   { id: 'phone', label: '电话攻坚', icon: <Phone size={18} />, desc: '深度成交' },
   { id: 'tutor', label: '导师交付', icon: <GraduationCap size={18} />, desc: '大师方案' },
   { id: 'upgrade', label: '升级套餐', icon: <TrendingUp size={18} />, desc: '价值重塑' },
+  { id: 'profile', label: '用户画像', icon: <UserRoundSearch size={18} />, desc: '客户认知' },
 ];
 
 const ENGINE_ICONS: Record<EngineId, React.ReactNode> = {
@@ -77,6 +80,10 @@ export default function Sidebar({
     deepseek: false,
   });
   const [saved, setSaved] = useState(false);
+  const [deepseekTest, setDeepseekTest] = useState<{
+    status: 'idle' | 'testing' | 'success' | 'error';
+    message: string;
+  }>({ status: 'idle', message: '' });
   const [profiles, setProfiles] = useState<ClientProfile[]>([]);
   const [profileName, setProfileName] = useState('');
   const [justSaved, setJustSaved] = useState(false);
@@ -127,6 +134,22 @@ export default function Sidebar({
     setSaved(true);
     setTimeout(() => setSaved(false), 1800);
   }, [settings]);
+
+  const handleTestDeepSeek = useCallback(async () => {
+    setDeepseekTest({ status: 'testing', message: '' });
+    try {
+      const result = await testDeepSeekConnection(settings.deepseek);
+      setDeepseekTest({
+        status: 'success',
+        message: `连接成功 · ${result.model} · thinking ${result.thinking}`,
+      });
+    } catch (error) {
+      setDeepseekTest({
+        status: 'error',
+        message: error instanceof Error ? error.message : 'DeepSeek 连接测试失败',
+      });
+    }
+  }, [settings.deepseek]);
 
   const handleSaveProfile = useCallback(() => {
     const name = profileName.trim() || `客户 ${new Date().toLocaleDateString('zh-CN')}`;
@@ -326,6 +349,8 @@ export default function Sidebar({
       {/* Settings */}
       <div className={`px-3 pb-3 mt-auto ${collapsed ? 'lg:px-2' : ''}`}>
         <button
+          data-api-settings="true"
+          aria-expanded={settingsOpen && !collapsed}
           onClick={() => {
             if (collapsed) setCollapsed(false);
             setSettingsOpen((v) => !v);
@@ -415,6 +440,8 @@ export default function Sidebar({
                 onToggleKey={() => setShowKeys((s) => ({ ...s, deepseek: !s.deepseek }))}
                 onChange={updateEngine}
                 showBaseUrl
+                onTestConnection={handleTestDeepSeek}
+                connectionTest={deepseekTest}
               />
 
               <button onClick={handleSaveKey} className="btn-ghost w-full text-xs">
@@ -454,6 +481,8 @@ function EngineSection({
   onToggleKey,
   onChange,
   showBaseUrl = false,
+  onTestConnection,
+  connectionTest,
 }: {
   engine: EngineId;
   settings: EngineSettings;
@@ -461,6 +490,11 @@ function EngineSection({
   onToggleKey: () => void;
   onChange: (engine: EngineId, patch: Partial<EngineSettings[EngineId]>) => void;
   showBaseUrl?: boolean;
+  onTestConnection?: () => void;
+  connectionTest?: {
+    status: 'idle' | 'testing' | 'success' | 'error';
+    message: string;
+  };
 }) {
   const cfg = settings[engine];
   const isActive = settings.activeEngine === engine;
@@ -531,6 +565,9 @@ function EngineSection({
           onChange={(e) => onChange(engine, { model: e.target.value })}
           className="premium-input cursor-pointer text-xs"
         >
+          {!ENGINE_MODELS[engine].includes(cfg.model) && (
+            <option value={cfg.model}>{cfg.model}</option>
+          )}
           {ENGINE_MODELS[engine].map((m) => (
             <option key={m} value={m}>
               {m}
@@ -538,6 +575,28 @@ function EngineSection({
           ))}
         </select>
       </div>
+
+      {engine === 'deepseek' && onTestConnection && connectionTest && (
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={onTestConnection}
+            disabled={connectionTest.status === 'testing'}
+            className="btn-ghost w-full text-xs disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {connectionTest.status === 'testing' ? '正在测试连接…' : '测试 DeepSeek 连接'}
+          </button>
+          {connectionTest.message && (
+            <p
+              className={`text-[10px] leading-relaxed ${
+                connectionTest.status === 'success' ? 'text-emerald-600' : 'text-red-500'
+              }`}
+            >
+              {connectionTest.message}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

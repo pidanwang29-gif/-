@@ -61,7 +61,7 @@ export function evaluateRules(state: AppState): RuleResult {
   }
 
   // RULE B: Rebound/New Partner Filter
-  const allText = `${w.details} ${w.breakupReason} ${w.actions} ${t.latestExActivity}`;
+  const allText = `${w.breakupReason} ${w.actions} ${t.latestExActivity}`;
   const ruleB = NEW_PARTNER_KEYWORDS.some((k) => allText.includes(k));
   if (ruleB) {
     alerts.push(

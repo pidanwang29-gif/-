@@ -4,10 +4,17 @@
 
 export type EngineId = 'gemini' | 'openai' | 'deepseek';
 
+export type DeepSeekThinkingMode = 'enabled' | 'disabled';
+
+export interface DeepSeekRequestOptions {
+  deepseekThinking?: DeepSeekThinkingMode;
+}
+
 export interface EngineConfig {
   apiKey: string;
   model: string;
   baseUrl?: string;
+  thinking?: DeepSeekThinkingMode;
 }
 
 export interface EngineSettings {
@@ -22,7 +29,7 @@ const SETTINGS_KEY = 'loveengine_engine_settings_v2';
 export const ENGINE_MODELS: Record<EngineId, string[]> = {
   gemini: ['gemini-2.5-pro', 'gemini-1.5-pro'],
   openai: ['o1', 'o3-mini', 'gpt-4o', 'claude-3-5-sonnet'],
-  deepseek: ['deepseek-reasoner', 'deepseek-chat'],
+  deepseek: ['deepseek-v4-flash', 'deepseek-v4-pro'],
 };
 
 export const ENGINE_LABELS: Record<EngineId, string> = {
@@ -35,20 +42,68 @@ const DEFAULT_SETTINGS: EngineSettings = {
   activeEngine: 'gemini',
   gemini: { apiKey: '', model: 'gemini-2.5-pro' },
   openai: { apiKey: '', model: 'gpt-4o', baseUrl: 'https://api.openai.com/v1' },
-  deepseek: { apiKey: '', model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com' },
+  deepseek: {
+    apiKey: '',
+    model: 'deepseek-v4-flash',
+    baseUrl: 'https://api.deepseek.com',
+    thinking: 'disabled',
+  },
 };
+
+export interface ResolvedDeepSeekModelConfiguration {
+  model: string;
+  thinking?: DeepSeekThinkingMode;
+}
+
+export function resolveDeepSeekModelConfiguration(
+  model: string,
+  requestedThinking?: DeepSeekThinkingMode
+): ResolvedDeepSeekModelConfiguration {
+  if (model === 'deepseek-chat') {
+    return { model: 'deepseek-v4-flash', thinking: requestedThinking ?? 'disabled' };
+  }
+  if (model === 'deepseek-reasoner') {
+    return { model: 'deepseek-v4-flash', thinking: requestedThinking ?? 'enabled' };
+  }
+  if (model === 'deepseek-v4-flash' || model === 'deepseek-v4-pro') {
+    return { model, thinking: requestedThinking ?? 'disabled' };
+  }
+  return { model, thinking: requestedThinking };
+}
+
+function migrateDeepSeekConfig(config: EngineConfig): EngineConfig {
+  if (config.model !== 'deepseek-chat' && config.model !== 'deepseek-reasoner') return config;
+  const resolved = resolveDeepSeekModelConfiguration(config.model, config.thinking);
+  return { ...config, model: resolved.model, thinking: resolved.thinking };
+}
 
 export function loadSettings(): EngineSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return migrateOldKey();
-    const parsed = JSON.parse(raw) as Partial<EngineSettings>;
-    return {
+    const parsedRecord = JSON.parse(raw) as Record<string, unknown>;
+    const parsed = parsedRecord as Partial<EngineSettings>;
+    const loadedDeepSeek = { ...DEFAULT_SETTINGS.deepseek, ...parsed.deepseek };
+    if (parsed.deepseek && parsed.deepseek.thinking === undefined) {
+      delete loadedDeepSeek.thinking;
+    }
+    const migratedDeepSeek = migrateDeepSeekConfig(loadedDeepSeek);
+    const settings: EngineSettings = {
       activeEngine: parsed.activeEngine ?? DEFAULT_SETTINGS.activeEngine,
       gemini: { ...DEFAULT_SETTINGS.gemini, ...parsed.gemini },
       openai: { ...DEFAULT_SETTINGS.openai, ...parsed.openai },
-      deepseek: { ...DEFAULT_SETTINGS.deepseek, ...parsed.deepseek },
+      deepseek: migratedDeepSeek,
     };
+    if (
+      migratedDeepSeek.model !== loadedDeepSeek.model
+      || migratedDeepSeek.thinking !== loadedDeepSeek.thinking
+    ) {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        ...parsedRecord,
+        deepseek: migratedDeepSeek,
+      }));
+    }
+    return settings;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -227,13 +282,18 @@ async function streamOpenAICompatible(
   prompt: string,
   temperature: number,
   cb: StreamCallbacks,
-  label: string
+  label: string,
+  deepseekOptions?: DeepSeekRequestOptions
 ): Promise<string> {
   const baseUrl = (cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '');
   const url = `${baseUrl}/chat/completions`;
+  const deepseekConfiguration = deepseekOptions
+    ? resolveDeepSeekModelConfiguration(cfg.model, deepseekOptions.deepseekThinking ?? cfg.thinking)
+    : undefined;
+  const requestModel = deepseekConfiguration?.model ?? cfg.model;
 
   const body = {
-    model: cfg.model,
+    model: requestModel,
     messages: [
       { role: 'system', content: SOUL_PREAMBLE },
       { role: 'user', content: prompt },
@@ -242,6 +302,9 @@ async function streamOpenAICompatible(
     top_p: 0.95,
     max_tokens: 1200,
     stream: true,
+    ...(deepseekConfiguration?.thinking
+      ? { thinking: { type: deepseekConfiguration.thinking } }
+      : {}),
   };
 
   const res = await fetch(url, {
@@ -255,7 +318,8 @@ async function streamOpenAICompatible(
   });
 
   if (!res.ok || !res.body) {
-    throw new Error(`${label} 请求失败 (${res.status}): ${await extractError(res)}`);
+    const modelDetail = deepseekConfiguration ? ` [model=${requestModel}]` : '';
+    throw new Error(`${label}${modelDetail} 请求失败 (${res.status}): ${await extractError(res)}`);
   }
 
   return readSSE(
@@ -277,7 +341,8 @@ export async function generateContent(
   prompt: string,
   temperature: number,
   onChunk: (text: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options: DeepSeekRequestOptions = {}
 ): Promise<string> {
   const settings = loadSettings();
   const cfg = settings[settings.activeEngine];
@@ -296,7 +361,7 @@ export async function generateContent(
     case 'openai':
       return streamOpenAICompatible(cfg, prompt, temperature, cb, 'OpenAI');
     case 'deepseek':
-      return streamOpenAICompatible(cfg, prompt, temperature, cb, 'DeepSeek');
+      return streamOpenAICompatible(cfg, prompt, temperature, cb, 'DeepSeek', options);
     default:
       throw new Error('未知 AI 引擎');
   }
@@ -304,7 +369,16 @@ export async function generateContent(
 
 // ---------- Non-streaming helper for short structured responses ----------
 
-export async function generateRaw(prompt: string, temperature: number, signal?: AbortSignal, maxOutputTokens = 300): Promise<string> {
+const DEFAULT_RAW_SYSTEM_INSTRUCTION = '你是一个依恋类型分析助手，只输出JSON格式。';
+
+export async function generateRaw(
+  prompt: string,
+  temperature: number,
+  signal?: AbortSignal,
+  maxOutputTokens = 300,
+  systemInstruction = DEFAULT_RAW_SYSTEM_INSTRUCTION,
+  options: DeepSeekRequestOptions = {}
+): Promise<string> {
   const settings = loadSettings();
   const cfg = settings[settings.activeEngine];
   if (!cfg.apiKey.trim()) {
@@ -315,20 +389,36 @@ export async function generateRaw(prompt: string, temperature: number, signal?: 
 
   switch (settings.activeEngine) {
     case 'gemini':
-      return callGeminiRaw(cfg, prompt, temperature, signal, maxOutputTokens);
+      return callGeminiRaw(cfg, prompt, temperature, signal, maxOutputTokens, systemInstruction);
     case 'openai':
-      return callOpenAICompatibleRaw(cfg, prompt, temperature, 'OpenAI', signal, maxOutputTokens);
+      return callOpenAICompatibleRaw(cfg, prompt, temperature, 'OpenAI', signal, maxOutputTokens, systemInstruction);
     case 'deepseek':
-      return callOpenAICompatibleRaw(cfg, prompt, temperature, 'DeepSeek', signal, maxOutputTokens);
+      return callOpenAICompatibleRaw(
+        cfg,
+        prompt,
+        temperature,
+        'DeepSeek',
+        signal,
+        maxOutputTokens,
+        systemInstruction,
+        options
+      );
     default:
       throw new Error('未知 AI 引擎');
   }
 }
 
-async function callGeminiRaw(cfg: EngineConfig, prompt: string, temperature: number, signal: AbortSignal | undefined, maxOutputTokens: number): Promise<string> {
+async function callGeminiRaw(
+  cfg: EngineConfig,
+  prompt: string,
+  temperature: number,
+  signal: AbortSignal | undefined,
+  maxOutputTokens: number,
+  systemInstruction: string
+): Promise<string> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${cfg.model}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
   const body = {
-    system_instruction: { parts: [{ text: '你是一个依恋类型分析助手，只输出JSON格式。' }] },
+    system_instruction: { parts: [{ text: systemInstruction }] },
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: { temperature, topP: 0.9, maxOutputTokens },
     safetySettings: [
@@ -350,18 +440,34 @@ async function callGeminiRaw(cfg: EngineConfig, prompt: string, temperature: num
   return text.trim();
 }
 
-async function callOpenAICompatibleRaw(cfg: EngineConfig, prompt: string, temperature: number, label: string, signal: AbortSignal | undefined, maxOutputTokens: number): Promise<string> {
+async function callOpenAICompatibleRaw(
+  cfg: EngineConfig,
+  prompt: string,
+  temperature: number,
+  label: string,
+  signal: AbortSignal | undefined,
+  maxOutputTokens: number,
+  systemInstruction: string,
+  deepseekOptions?: DeepSeekRequestOptions
+): Promise<string> {
   const baseUrl = (cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '');
   const url = `${baseUrl}/chat/completions`;
+  const deepseekConfiguration = deepseekOptions
+    ? resolveDeepSeekModelConfiguration(cfg.model, deepseekOptions.deepseekThinking ?? cfg.thinking)
+    : undefined;
+  const requestModel = deepseekConfiguration?.model ?? cfg.model;
   const body = {
-    model: cfg.model,
+    model: requestModel,
     messages: [
-      { role: 'system', content: '你是一个依恋类型分析助手，只输出JSON格式。' },
+      { role: 'system', content: systemInstruction },
       { role: 'user', content: prompt },
     ],
     temperature,
     top_p: 0.9,
     max_tokens: maxOutputTokens,
+    ...(deepseekConfiguration?.thinking
+      ? { thinking: { type: deepseekConfiguration.thinking } }
+      : {}),
   };
   const res = await fetch(url, {
     method: 'POST',
@@ -369,8 +475,35 @@ async function callOpenAICompatibleRaw(cfg: EngineConfig, prompt: string, temper
     body: JSON.stringify(body),
     signal,
   });
-  if (!res.ok) throw new Error(`${label} 请求失败 (${res.status}): ${await extractError(res)}`);
+  if (!res.ok) {
+    const modelDetail = deepseekConfiguration ? ` [model=${requestModel}]` : '';
+    throw new Error(`${label}${modelDetail} 请求失败 (${res.status}): ${await extractError(res)}`);
+  }
   const data = await res.json();
   const text = data?.choices?.[0]?.message?.content ?? '';
   return text.trim();
+}
+
+export interface DeepSeekConnectionTestResult {
+  model: string;
+  thinking: DeepSeekThinkingMode;
+}
+
+export async function testDeepSeekConnection(
+  config: EngineConfig,
+  signal?: AbortSignal
+): Promise<DeepSeekConnectionTestResult> {
+  if (!config.apiKey.trim()) throw new Error('未配置 DeepSeek API Key');
+  const resolved = resolveDeepSeekModelConfiguration(config.model, 'disabled');
+  await callOpenAICompatibleRaw(
+    config,
+    '只输出 {"ok":true}，不要输出其他内容。',
+    0.2,
+    'DeepSeek',
+    signal,
+    80,
+    '你是连接测试助手，只输出合法JSON。',
+    { deepseekThinking: 'disabled' }
+  );
+  return { model: resolved.model, thinking: 'disabled' };
 }
