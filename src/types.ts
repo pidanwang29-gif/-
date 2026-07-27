@@ -26,6 +26,9 @@ export interface EightQuestionCandidate {
   field: keyof CaseData;
   value: string;
   source: 'AI';
+  clarity: 'clear' | 'ambiguous';
+  extractionSource: 'current_messages' | 'history_backfill';
+  evidenceMessageIds: string[];
   createdAt: number;
 }
 
@@ -70,6 +73,7 @@ export interface ChatMessage {
   side: 'self' | 'other';
   text: string;
   sentAt: number;
+  updatedAt?: number;
 }
 
 export type ConsultationStageName = '信息收集期' | '探需期' | '分析总结期' | '建立信任期' | '引导付费电话咨询期';
@@ -247,6 +251,8 @@ export interface TurnDecisionFieldUpdate {
   value: string;
   evidence: string;
   clarity: 'clear' | 'ambiguous';
+  source: 'current_messages' | 'history_backfill';
+  evidenceMessageIds: string[];
 }
 
 export interface TurnDecision {
@@ -260,21 +266,47 @@ export interface TurnDecision {
   action: TurnAction;
   targetField: keyof CaseData | null;
   replyGoal: string;
+  internalAdvice: string;
+  customerSummary: string;
+  suggestedReply: string;
   decisionBasis: string;
 }
 
-export interface TurnDecisionShadowRecord {
-  id: string;
-  createdAt: number;
-  chatFingerprint: string;
-  wechatFlowStage: WechatFlowStage;
-  currentQuestionField: keyof CaseData | null;
-  latestCustomerMessage: string;
-  legacySuggestedReply: string;
-  turnDecision: TurnDecision;
+export interface WechatFormalSummaryState {
+  status: 'not_started' | 'pending' | 'generated';
+  content: string;
+  generatedAt: number | null;
+  sourceChatFingerprint: string | null;
 }
 
-export type WechatDecisionMode = 'legacy' | 'shadow' | 'turn_decision';
+export interface WechatAiValidationWarning {
+  code: string;
+  field?: keyof CaseData;
+  message: string;
+  rejectedValue?: string;
+}
+
+export interface WechatAiRejectedFieldUpdate {
+  field?: string;
+  value?: string;
+  evidence?: string;
+  clarity?: string;
+  source?: string;
+  evidenceMessageIds?: string[];
+  reason: string;
+}
+
+export interface WechatAiValidationResult {
+  accepted: boolean;
+  warnings: WechatAiValidationWarning[];
+  rejectedFieldUpdates: WechatAiRejectedFieldUpdate[];
+  rawModelOutput?: string;
+  parseError?: string;
+  errorCode?: string;
+  wechatFlowStage?: WechatFlowStage;
+  model?: string;
+  analysisCustomerMessages?: string[];
+}
 
 export interface CaseWorkspace {
   activeTab: TabId;
@@ -282,7 +314,9 @@ export interface CaseWorkspace {
   chatDraft: string;
   chatAnalysis: AnalysisResult | null;
   conversationExecutionState: WeChatConversationExecutionState;
-  turnDecisionShadowRecords?: TurnDecisionShadowRecord[];
+  lastTurnDecision: TurnDecision | null;
+  formalSummaryState: WechatFormalSummaryState;
+  wechatAiValidationResult: WechatAiValidationResult | null;
 }
 
 export const CONTACT_STATUS_OPTIONS: { value: ContactStatus; label: string }[] = [
@@ -353,6 +387,28 @@ export interface PhoneOutputs {
   objectionE: string;
 }
 
+export interface PhoneInformationCollectionFactUpdate {
+  field: keyof CaseData;
+  value: string;
+  evidence: string;
+}
+
+export interface PhoneInformationCollectionAnalysis {
+  newInformationSummary: string;
+  userPainPoints: string;
+  coreProblem: string;
+  relationshipAnalysis: string;
+  psychologicalState: string;
+  exRelationshipRisk: string;
+  nextStageDirection: string;
+  followUpStrategy: string;
+  conversionAdvice: string;
+  pricingDirection: string;
+  objectionHandlingDirection: string;
+  factUpdates: PhoneInformationCollectionFactUpdate[];
+  generatedAt: number | null;
+}
+
 export interface TutorInputs {
   latestExActivity: string;
   historyLog: string;
@@ -384,6 +440,9 @@ export interface TacticalPlan {
     relationshipAssessment: string;
     currentSituation: string;
     currentPhase: StrategyPhase;
+    currentRelationshipStage: string;
+    stageReason: string;
+    stageGoal: string;
     coreProblem: string;
     selectedStrategy: '严格断联' | '弱联系观察' | '正常承接' | '顺势推进' | '复合验证' | '见面推进';
     strategyReason: string;
@@ -393,6 +452,12 @@ export interface TacticalPlan {
     risks: string[];
     forbiddenActions: string[];
     allowedActions: string[];
+    recoveryRoadmap: Array<{
+      name: string;
+      goal: string;
+      entryConditions: string[];
+      exitConditions: string[];
+    }>;
   };
   executionPlan: {
     phaseWindow: string;
@@ -403,9 +468,16 @@ export interface TacticalPlan {
       action: string;
       restrictions: string[];
       expectedOutcome: string;
+      clientActions: string[];
+      tutorActions: string[];
+      observationIndicators: string[];
     }>;
     entryConditions: string[];
     exitConditions: string[];
+    progressIndicators: {
+      positive: string[];
+      negative: string[];
+    };
   };
   communicationGuide: {
     communicationPrinciples: string[];
@@ -471,6 +543,8 @@ export interface TutorStrategySnapshot {
   currentStage: string;
   currentGoal: string;
   coreStrategy: string;
+  allowedBehaviors: string[];
+  stageAdvanceConditions: string[];
   currentRisks: string[];
   forbiddenBehaviors: string[];
   communicationPrinciples: string[];
@@ -491,6 +565,8 @@ export interface CurrentTutorStrategy {
   currentStage: string;
   currentGoal: string;
   coreStrategy: string;
+  allowedBehaviors: string[];
+  stageAdvanceConditions: string[];
   currentRisks: string[];
   forbiddenBehaviors: string[];
   communicationPrinciples: string[];
@@ -740,6 +816,7 @@ export interface AppState {
   wechatInputs: WeChatInputs;
   phoneInputs: PhoneInputs;
   phoneOutputs: PhoneOutputs;
+  phoneInformationCollectionAnalysis: PhoneInformationCollectionAnalysis;
   tutorInputs: TutorInputs;
   tutorOutputs: TutorOutputs;
   tacticalPlan: TacticalPlan | null;
@@ -878,7 +955,14 @@ export const DEFAULT_CASE_WORKSPACE: CaseWorkspace = {
     continuityJudgment: 'new_issue',
     updatedAt: null,
   },
-  turnDecisionShadowRecords: [],
+  lastTurnDecision: null,
+  formalSummaryState: {
+    status: 'not_started',
+    content: '',
+    generatedAt: null,
+    sourceChatFingerprint: null,
+  },
+  wechatAiValidationResult: null,
 };
 
 export const DEFAULT_WECHAT_INPUTS: WeChatInputs = {
@@ -912,6 +996,22 @@ export const DEFAULT_PHONE_OUTPUTS: PhoneOutputs = {
   objectionE: '',
 };
 
+export const DEFAULT_PHONE_INFORMATION_COLLECTION_ANALYSIS: PhoneInformationCollectionAnalysis = {
+  newInformationSummary: '',
+  userPainPoints: '',
+  coreProblem: '',
+  relationshipAnalysis: '',
+  psychologicalState: '',
+  exRelationshipRisk: '',
+  nextStageDirection: '',
+  followUpStrategy: '',
+  conversionAdvice: '',
+  pricingDirection: '',
+  objectionHandlingDirection: '',
+  factUpdates: [],
+  generatedAt: null,
+};
+
 export const DEFAULT_TUTOR_INPUTS: TutorInputs = {
   latestExActivity: '',
   historyLog: '',
@@ -934,6 +1034,8 @@ export const DEFAULT_CURRENT_TUTOR_STRATEGY: CurrentTutorStrategy = {
   currentStage: '',
   currentGoal: '',
   coreStrategy: '',
+  allowedBehaviors: [],
+  stageAdvanceConditions: [],
   currentRisks: [],
   forbiddenBehaviors: [],
   communicationPrinciples: [],
@@ -1063,6 +1165,7 @@ export const DEFAULT_STATE: AppState = {
   wechatInputs: DEFAULT_WECHAT_INPUTS,
   phoneInputs: DEFAULT_PHONE_INPUTS,
   phoneOutputs: DEFAULT_PHONE_OUTPUTS,
+  phoneInformationCollectionAnalysis: DEFAULT_PHONE_INFORMATION_COLLECTION_ANALYSIS,
   tutorInputs: DEFAULT_TUTOR_INPUTS,
   tutorOutputs: DEFAULT_TUTOR_OUTPUTS,
   tacticalPlan: null,

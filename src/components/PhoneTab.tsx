@@ -14,6 +14,11 @@ import {
 import { AppContext } from '../state';
 import { generatePhone } from '../generate';
 import { PHONE_OBJECTIONS } from '../types';
+import {
+  collectPhoneInformation,
+  formatPhoneInformationCollectionAnalysis,
+  getVerifiedPhoneFactUpdates,
+} from '../phone/phoneInformationCollection';
 import { OutputCard, EmptyState, ErrorBanner, CopyButton } from './ui';
 
 interface Props {
@@ -25,13 +30,22 @@ const OBJECTION_KEYS = ['A', 'B', 'C', 'D', 'E'] as const;
 const OBJECTION_OUTPUT_KEYS = ['objectionA', 'objectionB', 'objectionC', 'objectionD', 'objectionE'] as const;
 
 export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
-  const { state, setPhoneInputs } = ctx;
+  const {
+    state,
+    setPhoneInputs,
+    setCaseData,
+    setCustomerIntelligence,
+    setPhoneInformationCollectionAnalysis,
+  } = ctx;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [collectionLoading, setCollectionLoading] = useState(false);
+  const [collectionError, setCollectionError] = useState('');
   const [cluesOpen, setCluesOpen] = useState(true);
   const [streaming, setStreaming] = useState<Record<string, boolean>>({});
-  const [openObjection, setOpenObjection] = useState<string | null>(null);
+  const [openObjection, setOpenObjection] = useState<string | null>('A');
   const abortRef = useRef<AbortController | null>(null);
+  const collectionAbortRef = useRef<AbortController | null>(null);
 
   const w = { ...state.wechatInputs, ...state.caseData };
 
@@ -56,6 +70,58 @@ export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
     }
   }, [ctx]);
 
+  const handleCollectPhoneInformation = useCallback(async () => {
+    setCollectionLoading(true);
+    setCollectionError('');
+    collectionAbortRef.current = new AbortController();
+    try {
+      const result = await collectPhoneInformation(
+        state.caseData,
+        state.customerIntelligence,
+        state.phoneInputs,
+        collectionAbortRef.current.signal,
+      );
+      const verifiedFacts = getVerifiedPhoneFactUpdates(
+        result.analysis.factUpdates,
+        state.phoneInputs,
+        state.caseFieldSources,
+      );
+      if (Object.keys(verifiedFacts).length > 0) {
+        setCaseData(verifiedFacts, 'manual');
+      }
+      const timestamp = result.analysis.generatedAt ?? Date.now();
+      setCustomerIntelligence((current) => ({
+        currentState: result.intelligencePatch.currentState,
+        insights: result.intelligencePatch.insights,
+        memories: [
+          ...current.memories,
+          {
+            id: `memory_phone_collection_${timestamp}`,
+            source: 'phoneInformationAI',
+            timestamp,
+            content: [
+              '【电话信息采集分析】',
+              `- 用户核心痛点：${result.analysis.userPainPoints || result.analysis.coreProblem || '暂无明确判断'}`,
+              `- 当前问题分析：${result.analysis.relationshipAnalysis || '暂无明确判断'}`,
+              `- 后续推进方向：${result.analysis.nextStageDirection || '暂无明确方向'}`,
+              `- 电话成交建议：${result.analysis.conversionAdvice || '暂无明确建议'}`,
+            ].join('\n'),
+          },
+        ],
+        sourceRecords: [
+          ...current.sourceRecords.filter((record) => record.sourceModule !== 'phoneInformationAI'),
+          { sourceModule: 'phoneInformationAI', updatedAt: timestamp },
+        ],
+      }));
+      setPhoneInformationCollectionAnalysis(result.analysis);
+    } catch (e) {
+      if (collectionAbortRef.current?.signal.aborted) return;
+      setCollectionError(e instanceof Error ? e.message : '电话信息采集分析生成失败，请检查AI配置后重试。');
+    } finally {
+      if (!collectionAbortRef.current?.signal.aborted) setCollectionLoading(false);
+    }
+  }, [setCaseData, setCustomerIntelligence, setPhoneInformationCollectionAnalysis, state.caseData, state.caseFieldSources, state.customerIntelligence, state.phoneInputs]);
+
   const hasOutput =
     state.phoneOutputs.deepDiagnosis ||
     state.phoneOutputs.salesRhythm ||
@@ -74,6 +140,8 @@ export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
   const hasInherited = inheritedItems.length > 0;
 
   const hasObjections = OBJECTION_OUTPUT_KEYS.some((k) => state.phoneOutputs[k]);
+  const hasPhoneInformationCollection = state.phoneInformationCollectionAnalysis.generatedAt !== null;
+  const phoneInformationCollectionContent = formatPhoneInformationCollectionAnalysis(state.phoneInformationCollectionAnalysis);
 
   return (
     <div className="grid lg:grid-cols-2 gap-4 h-full">
@@ -114,11 +182,33 @@ export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
           </div>
         </div>
 
+        <div className="space-y-2">
+          {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
+          <button
+            onClick={handleGenerate}
+            disabled={loading || fullLifecycleRunning}
+            className="btn-primary w-full text-sm"
+          >
+            <Zap size={15} />
+            {loading ? '生成中...' : '⚡ 一键更新电话攻坚方案'}
+          </button>
+        </div>
+
         <div className="glass-card p-4 space-y-3">
           <h2 className="section-title">
             <Phone size={15} className="text-accent-400" />
             电话攻坚·深度线索录入
           </h2>
+
+          {collectionError && <ErrorBanner message={collectionError} onDismiss={() => setCollectionError('')} />}
+          <button
+            onClick={handleCollectPhoneInformation}
+            disabled={collectionLoading || fullLifecycleRunning}
+            className="btn-primary w-full text-sm"
+          >
+            <ClipboardList size={15} />
+            {collectionLoading ? '电话信息采集分析中...' : '启动电话信息采集AI'}
+          </button>
 
           <div>
             <label className="premium-label text-[11px]">
@@ -187,16 +277,6 @@ export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
             />
           </div>
 
-          {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
-
-          <button
-            onClick={handleGenerate}
-            disabled={loading || fullLifecycleRunning}
-            className="btn-primary w-full text-sm"
-          >
-            <Zap size={15} />
-            {loading ? '生成中...' : '⚡ 一键更新电话攻坚案'}
-          </button>
         </div>
       </div>
 
@@ -206,7 +286,7 @@ export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
           <div className="glass-panel">
             <EmptyState
               icon={<Inbox size={40} />}
-              text="录入电话端深度线索后，点击生成获取完整攻坚方案。所有5类抗拒话术将预先生成。"
+              text="基于已确认客户资料，点击生成获取完整攻坚方案。所有5类抗拒话术将预先生成。"
             />
           </div>
         )}
@@ -230,6 +310,7 @@ export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
             streaming={streaming.salesRhythm}
             accent="gold"
             badge="5阶段"
+            defaultCollapsed={false}
           />
         )}
 
@@ -298,6 +379,16 @@ export default function PhoneTab({ ctx, fullLifecycleRunning }: Props) {
               })}
             </div>
           </div>
+        )}
+
+        {(hasPhoneInformationCollection || collectionLoading) && (
+          <OutputCard
+            title="电话信息采集分析"
+            icon={<ClipboardList size={16} />}
+            content={hasPhoneInformationCollection ? phoneInformationCollectionContent : ''}
+            streaming={collectionLoading}
+            accent="sky"
+          />
         )}
       </div>
     </div>

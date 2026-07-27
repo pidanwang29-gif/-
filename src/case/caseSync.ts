@@ -1,4 +1,4 @@
-import { CaseData, CaseFieldSource, CaseFieldSources, CaseStateProposal, ConsultationStageAnalysis, DecisionStateProposal, TurnDecision, WeChatReplyExecutionProposal } from '../types';
+import { CaseData, CaseFieldSource, CaseFieldSources, CaseStateProposal, ConsultationStageAnalysis, DecisionStateProposal, WeChatReplyExecutionProposal } from '../types';
 import { CASE_FIELD_KEYS } from './CaseData';
 
 export interface CaseExtraction {
@@ -12,7 +12,6 @@ export interface CaseExtraction {
   customerSummary?: string;
   suggestedReply?: string;
   replyExecution?: WeChatReplyExecutionProposal;
-  turnDecision?: TurnDecision;
 }
 
 export function mergeExtractedCaseData(

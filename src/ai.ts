@@ -27,8 +27,8 @@ export interface EngineSettings {
 const SETTINGS_KEY = 'loveengine_engine_settings_v2';
 
 export const ENGINE_MODELS: Record<EngineId, string[]> = {
-  gemini: ['gemini-2.5-pro', 'gemini-1.5-pro'],
-  openai: ['o1', 'o3-mini', 'gpt-4o', 'claude-3-5-sonnet'],
+  gemini: ['gemini-3.6-flash', 'gemini-2.5-pro', 'gemini-1.5-pro'],
+  openai: ['gpt-5.6-sol', 'o1', 'o3-mini', 'gpt-4o', 'claude-3-5-sonnet'],
   deepseek: ['deepseek-v4-flash', 'deepseek-v4-pro'],
 };
 
@@ -40,8 +40,8 @@ export const ENGINE_LABELS: Record<EngineId, string> = {
 
 const DEFAULT_SETTINGS: EngineSettings = {
   activeEngine: 'gemini',
-  gemini: { apiKey: '', model: 'gemini-2.5-pro' },
-  openai: { apiKey: '', model: 'gpt-4o', baseUrl: 'https://api.openai.com/v1' },
+  gemini: { apiKey: '', model: 'gemini-3.6-flash' },
+  openai: { apiKey: '', model: 'gpt-5.6-sol', baseUrl: 'https://api.openai.com/v1' },
   deepseek: {
     apiKey: '',
     model: 'deepseek-v4-flash',

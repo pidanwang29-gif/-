@@ -1,11 +1,9 @@
 import {
-  CaseData,
   CustomerIntelligence,
   CustomerIntelligenceCurrentState,
   CustomerIntelligenceInsights,
   CustomerIntelligenceProfile,
   PhoneInputs,
-  PhoneOutputs,
 } from '../types';
 import { CustomerIntelligencePatch } from './CustomerIntelligence';
 
@@ -68,35 +66,14 @@ function inferCurrentStateFromExplicitDetails(details: string): Partial<Customer
   return state;
 }
 
-function outputMemory(outputs: PhoneOutputs): string[] {
-  const items: Array<[string, string]> = [
-    ['深度诊断', outputs.deepDiagnosis],
-    ['60分钟通话流程', outputs.salesRhythm],
-    ['异议处理A', outputs.objectionA],
-    ['异议处理B', outputs.objectionB],
-    ['异议处理C', outputs.objectionC],
-    ['异议处理D', outputs.objectionD],
-    ['异议处理E', outputs.objectionE],
-  ];
-
-  return items
-    .filter(([, value]) => value.trim().length > 0)
-    .map(([label, value]) => `【${label}】\n${value.trim()}`);
-}
-
 export function buildPhoneIntelligencePatch(
   current: CustomerIntelligence,
-  caseData: CaseData,
-  phoneInputs: PhoneInputs,
-  outputs: PhoneOutputs
+  phoneInputs: PhoneInputs
 ): CustomerIntelligencePatch {
   const timestamp = Date.now();
 
-  // Only explicit case/phone facts update the durable customer model. Generated
-  // sales strategy and suggested wording remain in memory and never become facts.
+  // Only explicit phone-side information may update the durable customer model.
   const relationshipFacts = joinFacts([
-    ['分手原因', caseData.breakupReason],
-    ['争吵原因', caseData.fightTrigger],
     ['相处模式', phoneInputs.interactionMode],
     ['关键矛盾', phoneInputs.coreConflict],
     ['前任性格', phoneInputs.exPersonality],
@@ -123,7 +100,6 @@ export function buildPhoneIntelligencePatch(
     ['现实关系', phoneInputs.interestTies],
     ['电话新增事实', phoneInputs.liveDetails],
   ]);
-  const generatedMaterial = outputMemory(outputs);
   const content = [
     '【本次电话最新认知】',
     explicitFacts ? `- 明确客户信息：${explicitFacts}` : '- 本次未录入新的明确客户事实',
@@ -136,9 +112,6 @@ export function buildPhoneIntelligencePatch(
     '',
     '【相比之前变化】',
     ...(changes.length ? changes : ['- 客户事实与核心认知无明确变化']),
-    '',
-    '【电话AI生成内容（仅供策略参考，不作为客户事实）】',
-    ...(generatedMaterial.length ? generatedMaterial : ['暂无']),
   ].join('\n');
 
   return {

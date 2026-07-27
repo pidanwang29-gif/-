@@ -1,23 +1,22 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, Loader2, MoreHorizontal, Pencil, RefreshCw, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { AppContext } from '../state';
-import { extractCaseData, toAnalysisResult, upsertTurnDecisionShadowRecord } from '../case/analysis';
-import { buildChatExtractionPrompt, WECHAT_DECISION_MODE } from '../case/analysisPrompts';
-import { CASE_FIELD_KEYS } from '../case/CaseData';
-import { createChatFingerprint, updateCaseState } from '../case/CaseState';
-import { updateDecisionState } from '../case/DecisionState';
-import { buildWeChatIntelligencePatch } from '../customer/wechatIntelligence';
+import {
+  extractWechatTurnDecision,
+  validateWechatTurnDecision,
+  WechatTurnDecisionParseError,
+} from '../case/analysis';
+import { buildChatExtractionPrompt } from '../case/analysisPrompts';
+import { CASE_FIELD_KEYS, getNextConversationQuestionField } from '../case/CaseData';
+import { createChatFingerprint, getWechatAnalysisCustomerMessages } from '../case/CaseState';
 import AnalysisPanel from './AnalysisPanel';
+import { ENGINE_LABELS, loadSettings } from '../ai';
 
 export default function WeChatChat({ ctx, onError, detailsPanel }: { ctx: AppContext; onError: (value: string) => void; detailsPanel?: ReactNode }) {
   const {
     state,
-    setCaseState,
-    setDecisionState,
-    setCustomerIntelligence,
     setCaseWorkspace,
-    confirmWechatConsultationDemand,
-    applyWechatAiEightQuestionResult,
+    applyWechatTurnDecisionAnalysis,
   } = ctx;
   const [side, setSide] = useState<'self' | 'other'>('other');
   const [loading, setLoading] = useState(false);
@@ -51,7 +50,7 @@ export default function WeChatChat({ ctx, onError, detailsPanel }: { ctx: AppCon
     setCaseWorkspace((workspace) => ({
       chatMessages: workspace.chatMessages.map((message) => (
         message.id === messageId
-          ? { ...message, side: message.side === 'self' ? 'other' : 'self' }
+          ? { ...message, side: message.side === 'self' ? 'other' : 'self', updatedAt: Date.now() }
           : message
       )),
     }));
@@ -69,7 +68,7 @@ export default function WeChatChat({ ctx, onError, detailsPanel }: { ctx: AppCon
     if (!editingMessageId || !text) return;
     setCaseWorkspace((workspace) => ({
       chatMessages: workspace.chatMessages.map((message) => (
-        message.id === editingMessageId ? { ...message, text } : message
+        message.id === editingMessageId ? { ...message, text, updatedAt: Date.now() } : message
       )),
     }));
     setEditingMessageId(null);
@@ -85,111 +84,124 @@ export default function WeChatChat({ ctx, onError, detailsPanel }: { ctx: AppCon
     if (!state.caseWorkspace.chatMessages.length) return;
     setLoading(true);
     onError('');
+    setCaseWorkspace({ wechatAiValidationResult: null });
+    const settings = loadSettings();
+    const model = `${ENGINE_LABELS[settings.activeEngine]} / ${settings[settings.activeEngine].model}`;
     try {
-      const formatMessages = (messages: typeof state.caseWorkspace.chatMessages) => messages
-        .map((message) => `[${new Date(message.sentAt).toLocaleString('zh-CN')}] ${message.side === 'self' ? '我方' : '对方'}：${message.text}`)
-        .join('\n');
       const transcriptHash = createChatFingerprint(state.caseWorkspace.chatMessages);
-      const latestMessages = state.caseWorkspace.chatMessages.filter(
-        (message) => message.sentAt > (state.caseState.lastAnalyzedMessageAt ?? 0)
-      );
-      const latestChatText = latestMessages.length
-        ? formatMessages(latestMessages)
-        : transcriptHash !== state.caseState.lastAnalyzedTranscriptHash
-          ? '聊天记录发生了编辑、删除或身份纠正，请结合上方最近记录重新核对变化。'
-          : '没有新增或纠正的聊天记录。';
       const recentChatMessages = state.caseWorkspace.chatMessages.slice(-50);
-      const currentQuestionField = state.eightQuestionState.currentQuestionField;
-      const currentQuestionIndex = currentQuestionField === null
-        ? -1
-        : CASE_FIELD_KEYS.indexOf(currentQuestionField);
-      const nextQuestionField = currentQuestionIndex < 0
-        ? null
-        : CASE_FIELD_KEYS
-            .slice(currentQuestionIndex + 1)
-            .find((field) => state.eightQuestionState.fields[field] !== 'confirmed') ?? null;
+      const analysisCustomerMessages = getWechatAnalysisCustomerMessages(
+        state.caseWorkspace.chatMessages,
+        state.caseState.lastAnalyzedMessageAt,
+        state.caseState.lastAnalyzedTranscriptHash,
+        transcriptHash
+      );
+      const analysisCustomerMessageIds = new Set(analysisCustomerMessages.map((message) => message.id));
+      const historyCustomerMessages = state.caseWorkspace.chatMessages
+        .filter((message) => message.side === 'other' && !analysisCustomerMessageIds.has(message.id))
+        .slice(-100);
+      const currentQuestionField = getNextConversationQuestionField(state.eightQuestionState);
       const confirmedCaseData = Object.fromEntries(
         CASE_FIELD_KEYS
           .filter((field) => state.eightQuestionState.fields[field] === 'confirmed')
           .map((field) => [field, state.caseData[field]])
       );
       const latestMessageAt = state.caseWorkspace.chatMessages.reduce<number | null>(
-        (latest, message) => latest === null ? message.sentAt : Math.max(latest, message.sentAt),
+        (latest, message) => {
+          const messageTime = message.updatedAt ?? message.sentAt;
+          return latest === null ? messageTime : Math.max(latest, messageTime);
+        },
         null
       );
-      const result = await extractCaseData(
+      const latestCustomerMessage = [...state.caseWorkspace.chatMessages]
+        .reverse()
+        .find((message) => message.side === 'other')?.text ?? '';
+      const extraction = await extractWechatTurnDecision(
         buildChatExtractionPrompt({
           wechatFlowStage: state.wechatFlowStage,
-          currentQuestionField,
-          nextQuestionField,
+          recommendedNextField: currentQuestionField,
           eightQuestionState: state.eightQuestionState,
           confirmedCaseData,
           recentChatMessages,
-          latestChatText,
-          previousAnalysis: state.caseWorkspace.chatAnalysis,
-          conversationExecutionState: state.caseWorkspace.conversationExecutionState,
+          analysisCustomerMessages,
+          historyCustomerMessages,
+          latestCustomerMessage,
+          lastTurnDecision: state.caseWorkspace.lastTurnDecision,
         }),
         undefined,
         1500
       );
-      const { turnDecision, ...legacyResult } = result;
-      applyWechatAiEightQuestionResult(legacyResult.data, currentQuestionField);
-      // AI state and data fields are suggestions only. Program state and CaseData remain authoritative.
-      const nextCaseState = updateCaseState(state.caseState, undefined, state.caseData, state.caseFieldSources, latestMessageAt, transcriptHash);
-      const nextDecisionState = updateDecisionState(state.decisionState, undefined, latestMessageAt, transcriptHash);
-      setCaseState(nextCaseState);
-      setDecisionState(nextDecisionState);
-      const latestCustomerMessage = [...state.caseWorkspace.chatMessages].reverse().find((message) => message.side === 'other')?.text ?? '';
-      const latestSentReply = [...state.caseWorkspace.chatMessages].reverse().find((message) => message.side === 'self')?.text ?? '';
-      const chatAnalysis = toAnalysisResult(legacyResult, nextCaseState);
-      setCaseWorkspace((workspace) => {
-        const previousExecution = workspace.conversationExecutionState;
-        const execution = legacyResult.replyExecution;
-        const turnDecisionShadowRecords = WECHAT_DECISION_MODE === 'shadow' && turnDecision
-          ? upsertTurnDecisionShadowRecord(workspace.turnDecisionShadowRecords ?? [], {
-              id: `turn_shadow_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-              createdAt: Date.now(),
-              chatFingerprint: transcriptHash,
-              wechatFlowStage: state.wechatFlowStage,
-              currentQuestionField,
-              latestCustomerMessage,
-              legacySuggestedReply: legacyResult.suggestedReply ?? '',
-              turnDecision,
-            })
-          : workspace.turnDecisionShadowRecords ?? [];
-        return {
-          chatAnalysis,
-          turnDecisionShadowRecords,
-          conversationExecutionState: {
-            ...previousExecution,
-            lastCustomerMessage: latestCustomerMessage || previousExecution.lastCustomerMessage,
-            lastSuggestedReply: legacyResult.suggestedReply || previousExecution.lastSuggestedReply,
-            lastSentReply: latestSentReply || previousExecution.lastSentReply,
-            replyPurpose: execution?.replyPurpose || previousExecution.replyPurpose,
-            expectedCustomerReaction: execution?.expectedCustomerReaction || previousExecution.expectedCustomerReaction,
-            processingStage: execution?.processingStage || previousExecution.processingStage,
-            completedSteps: execution
-              ? Array.from(new Set([...previousExecution.completedSteps, ...execution.completedSteps]))
-              : previousExecution.completedSteps,
-            continuityJudgment: execution?.continuityJudgment || previousExecution.continuityJudgment,
-            updatedAt: Date.now(),
-          },
-        };
-      });
-      confirmWechatConsultationDemand(chatAnalysis);
-      setCustomerIntelligence((current) => {
-        try {
-          return buildWeChatIntelligencePatch(current, state.caseData, nextCaseState, legacyResult);
-        } catch {
-          return {};
-        }
+      const validation = validateWechatTurnDecision(
+        extraction.turnDecision,
+        state.wechatFlowStage,
+        latestCustomerMessage,
+        analysisCustomerMessages.map((message) => message.text),
+        historyCustomerMessages,
+        state.eightQuestionState,
+        currentQuestionField,
+        extraction
+      );
+      const validationResult = {
+        ...validation.validationResult,
+        wechatFlowStage: state.wechatFlowStage,
+        model,
+        analysisCustomerMessages: analysisCustomerMessages.map((message) => message.text),
+      };
+      console.groupCollapsed('[Wechat AI] TurnDecision validation');
+      console.log('wechatFlowStage', state.wechatFlowStage);
+      console.log('recommendedNextField', currentQuestionField);
+      console.log('analysisCustomerMessages', analysisCustomerMessages);
+      console.log('rawModelOutput', extraction.rawModelOutput);
+      console.log('parsedTurnDecision', extraction.turnDecision);
+      console.log('acceptedFieldUpdates', validation.acceptedFieldUpdates);
+      console.log('nextRecommendedField', validation.nextRecommendedField);
+      console.log('rejectedFieldUpdates', validationResult.rejectedFieldUpdates);
+      console.log('validationWarnings', validationResult.warnings);
+      console.groupEnd();
+      applyWechatTurnDecisionAnalysis({
+        turnDecision: validation.turnDecision,
+        suggestions: validation.acceptedFieldUpdates,
+        recommendedNextField: currentQuestionField,
+        analyzedCustomerMessages: analysisCustomerMessages,
+        latestMessageAt,
+        transcriptHash,
+        validationResult,
       });
     } catch (error) {
-      onError(error instanceof Error ? error.message : '聊天解析失败。');
+      const parseError = error instanceof WechatTurnDecisionParseError ? error : null;
+      const errorCode = parseError?.code ?? 'AI_REQUEST_FAILED';
+      const errorMessage = error instanceof Error ? error.message : '聊天解析失败。';
+      const failureResult = {
+        accepted: false,
+        warnings: [],
+        rejectedFieldUpdates: [],
+        rawModelOutput: parseError?.rawModelOutput ?? '',
+        parseError: errorMessage,
+        errorCode,
+        wechatFlowStage: state.wechatFlowStage,
+        model,
+        analysisCustomerMessages: getWechatAnalysisCustomerMessages(
+          state.caseWorkspace.chatMessages,
+          state.caseState.lastAnalyzedMessageAt,
+          state.caseState.lastAnalyzedTranscriptHash,
+          createChatFingerprint(state.caseWorkspace.chatMessages)
+        ).map((message) => message.text),
+      };
+      setCaseWorkspace({ wechatAiValidationResult: failureResult });
+      console.error('[Wechat AI] analysis failed', failureResult);
+      onError(`${errorCode}: ${errorMessage}`);
     } finally {
       setLoading(false);
     }
-  }, [applyWechatAiEightQuestionResult, confirmWechatConsultationDemand, onError, setCaseState, setCaseWorkspace, setCustomerIntelligence, setDecisionState, state]);
+  }, [applyWechatTurnDecisionAnalysis, onError, setCaseWorkspace, state]);
+
+  const validationResult = state.caseWorkspace.wechatAiValidationResult;
+  const hasValidationNotice = Boolean(
+    validationResult
+    && (!validationResult.accepted
+      || validationResult.warnings.length
+      || validationResult.rejectedFieldUpdates.length)
+  );
 
   return (
     <div className="glass-card p-4 space-y-3">
@@ -297,13 +309,80 @@ export default function WeChatChat({ ctx, onError, detailsPanel }: { ctx: AppCon
             <section className="rounded-lg border border-ink-700 bg-ink-750 p-3">
               <h3 className="mb-3 text-sm font-bold text-ink-100">AI聊天分析</h3>
               {state.caseWorkspace.chatAnalysis ? (
-                <AnalysisPanel result={state.caseWorkspace.chatAnalysis} chat />
+                <AnalysisPanel
+                  result={state.caseWorkspace.chatAnalysis}
+                  chat
+                  wechatProgramState={{
+                    stage: state.wechatFlowStage,
+                    eightQuestionState: state.eightQuestionState,
+                    consultationEntryState: state.wechatConsultationEntryState,
+                    formalSummaryState: state.caseWorkspace.formalSummaryState,
+                  }}
+                />
               ) : (
                 <div className="flex min-h-40 items-center justify-center rounded-lg border border-dashed border-ink-600 bg-white p-5 text-center text-xs leading-relaxed text-slate-500">
                   添加客户聊天记录后点击“AI聊天解析”，分析结果会显示在这里。
                 </div>
               )}
             </section>
+            {hasValidationNotice && validationResult && (
+              <details className={`mt-3 rounded-lg border p-3 text-xs ${
+                validationResult.accepted
+                  ? 'border-amber-300 bg-amber-50 text-amber-950'
+                  : 'border-red-300 bg-red-50 text-red-900'
+              }`}>
+                <summary className="cursor-pointer font-bold">
+                  {validationResult.accepted
+                    ? 'AI结果已生成，部分内容未写入资料，点击查看详情。'
+                    : '查看AI原始结果与错误详情'}
+                </summary>
+                <div className="mt-3 space-y-3">
+                  {!validationResult.accepted && (
+                    <div>
+                      <p className="font-bold">{validationResult.errorCode || 'UNKNOWN_ERROR'}</p>
+                      <p className="mt-1 whitespace-pre-wrap">{validationResult.parseError || '未知解析错误'}</p>
+                    </div>
+                  )}
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <p><span className="font-bold">当前阶段：</span>{validationResult.wechatFlowStage || state.wechatFlowStage}</p>
+                    <p><span className="font-bold">当前模型：</span>{validationResult.model || '未知'}</p>
+                  </div>
+                  {validationResult.warnings.length > 0 && (
+                    <div>
+                      <p className="font-bold">校验警告</p>
+                      <ul className="mt-1 space-y-1">
+                        {validationResult.warnings.map((warning, index) => (
+                          <li key={`${warning.code}-${warning.field ?? 'general'}-${index}`}>
+                            [{warning.code}]{warning.field ? ` ${warning.field}` : ''}：{warning.message}
+                            {warning.rejectedValue ? `（值：${warning.rejectedValue}）` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {validationResult.rejectedFieldUpdates.length > 0 && (
+                    <div>
+                      <p className="font-bold">未写入的字段</p>
+                      <ul className="mt-1 space-y-1">
+                        {validationResult.rejectedFieldUpdates.map((update, index) => (
+                          <li key={`${update.field ?? 'unknown'}-${index}`}>
+                            {update.field || '未知字段'}{update.value ? `=${update.value}` : ''}：{update.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  <div>
+                    <p className="font-bold">本轮待分析消息</p>
+                    <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded border border-current/20 bg-white/60 p-2">{(validationResult.analysisCustomerMessages || []).join('\n') || '无'}</pre>
+                  </div>
+                  <div>
+                    <p className="font-bold">AI原始返回</p>
+                    <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded border border-current/20 bg-white/60 p-2">{validationResult.rawModelOutput || '无原始返回内容'}</pre>
+                  </div>
+                </div>
+              </details>
+            )}
           </div>
         </div>
         <aside className="min-w-0 space-y-3 xl:h-[718px] xl:overflow-y-auto xl:pr-1 scrollbar-thin">

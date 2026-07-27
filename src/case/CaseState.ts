@@ -92,11 +92,36 @@ export function updateCaseState(
 }
 
 export function createChatFingerprint(messages: ChatMessage[]): string {
-  const source = messages.map((message) => `${message.id}|${message.side}|${message.sentAt}|${message.text}`).join('\n');
+  const source = messages
+    .map((message) => `${message.id}|${message.side}|${message.sentAt}|${message.updatedAt ?? ''}|${message.text}`)
+    .join('\n');
   let hash = 2166136261;
   for (let index = 0; index < source.length; index += 1) {
     hash ^= source.charCodeAt(index);
     hash = Math.imul(hash, 16777619);
   }
   return `${messages.length}:${(hash >>> 0).toString(36)}`;
+}
+
+export function getWechatAnalysisCustomerMessages(
+  messages: ChatMessage[],
+  lastAnalyzedMessageAt: number | null,
+  lastAnalyzedTranscriptHash: string,
+  currentTranscriptHash: string
+): ChatMessage[] {
+  const customerMessages = messages.filter((message) => message.side === 'other');
+  if (!customerMessages.length) return [];
+  if (lastAnalyzedMessageAt === null) return customerMessages;
+
+  const pendingMessages = customerMessages.filter(
+    (message) => (message.updatedAt ?? message.sentAt) > lastAnalyzedMessageAt
+  );
+  if (pendingMessages.length) return pendingMessages;
+
+  // Legacy messages do not have updatedAt. If their transcript changed, keep the
+  // evidence scope narrow while still allowing the edited latest message to be rechecked.
+  if (currentTranscriptHash !== lastAnalyzedTranscriptHash) {
+    return [customerMessages[customerMessages.length - 1]];
+  }
+  return [customerMessages[customerMessages.length - 1]];
 }

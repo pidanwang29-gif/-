@@ -59,6 +59,8 @@ function migrateSnapshot(value: unknown): TutorStrategySnapshot {
     currentStage: text(source.currentStage),
     currentGoal: text(source.currentGoal),
     coreStrategy: text(source.coreStrategy),
+    allowedBehaviors: strings(source.allowedBehaviors),
+    stageAdvanceConditions: strings(source.stageAdvanceConditions),
     currentRisks: strings(source.currentRisks),
     forbiddenBehaviors: strings(source.forbiddenBehaviors),
     communicationPrinciples: strings(source.communicationPrinciples),
@@ -102,6 +104,8 @@ export function toTutorStrategySnapshot(strategy: CurrentTutorStrategy): TutorSt
 export function createCurrentTutorStrategy(): CurrentTutorStrategy {
   return {
     ...DEFAULT_CURRENT_TUTOR_STRATEGY,
+    allowedBehaviors: [],
+    stageAdvanceConditions: [],
     currentRisks: [],
     forbiddenBehaviors: [],
     communicationPrinciples: [],
@@ -130,6 +134,8 @@ export function migrateCurrentTutorStrategy(value: unknown): CurrentTutorStrateg
     currentStage: text(source.currentStage),
     currentGoal: text(source.currentGoal),
     coreStrategy: text(source.coreStrategy),
+    allowedBehaviors: strings(source.allowedBehaviors),
+    stageAdvanceConditions: strings(source.stageAdvanceConditions),
     currentRisks: strings(source.currentRisks),
     forbiddenBehaviors: strings(source.forbiddenBehaviors),
     communicationPrinciples: strings(source.communicationPrinciples),

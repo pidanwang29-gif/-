@@ -1,7 +1,9 @@
 import {
   AnalysisResult,
   EightQuestionState,
+  TurnDecision,
   WechatConsultationEntryState,
+  WechatFormalSummaryState,
   WechatFlowStage,
 } from '../types';
 
@@ -20,12 +22,50 @@ function hasConfirmedEightQuestions(eightQuestionState: EightQuestionState): boo
   return Object.values(eightQuestionState.fields).every((status) => status === 'confirmed');
 }
 
-function hasValidSummary(chatAnalysis: AnalysisResult | null | undefined): boolean {
-  return typeof chatAnalysis?.customerSummary === 'string' && chatAnalysis.customerSummary.trim().length > 0;
-}
-
 function hasCompletedConsultationEntry(state: WechatConsultationEntryState): boolean {
   return state.consultationDemandStatus === 'confirmed' && state.aiAcknowledgementCompleted;
+}
+
+export function migrateWechatFormalSummaryState(
+  value: unknown,
+  storedStage: unknown
+): WechatFormalSummaryState {
+  if (value && typeof value === 'object') {
+    const stored = value as Partial<WechatFormalSummaryState>;
+    if (stored.status === 'not_started' || stored.status === 'pending' || stored.status === 'generated') {
+      return {
+        status: stored.status,
+        content: typeof stored.content === 'string' ? stored.content : '',
+        generatedAt: typeof stored.generatedAt === 'number' ? stored.generatedAt : null,
+        sourceChatFingerprint: typeof stored.sourceChatFingerprint === 'string'
+          ? stored.sourceChatFingerprint
+          : null,
+      };
+    }
+  }
+
+  if (storedStage === 'PHONE_GUIDE') {
+    return {
+      status: 'generated',
+      content: '',
+      generatedAt: null,
+      sourceChatFingerprint: null,
+    };
+  }
+  if (storedStage === 'ANALYSIS_SUMMARY') {
+    return {
+      status: 'pending',
+      content: '',
+      generatedAt: null,
+      sourceChatFingerprint: null,
+    };
+  }
+  return {
+    status: 'not_started',
+    content: '',
+    generatedAt: null,
+    sourceChatFingerprint: null,
+  };
 }
 
 export function hasValidConsultationEntryAnalysis(
@@ -45,6 +85,36 @@ export function confirmWechatConsultationEntry(
   confirmedAt = Date.now()
 ): WechatConsultationEntryState {
   if (!hasValidConsultationEntryAnalysis(chatAnalysis)) return current;
+  return {
+    consultationDemandStatus: 'confirmed',
+    aiAcknowledgementCompleted: true,
+    confirmedAt,
+  };
+}
+
+export function confirmWechatConsultationEntryFromTurnDecision(
+  current: WechatConsultationEntryState,
+  decision: TurnDecision,
+  analyzedCustomerMessages: string[],
+  acceptedFieldUpdates: boolean,
+  confirmedAt = Date.now()
+): WechatConsultationEntryState {
+  if (hasCompletedConsultationEntry(current)) return current;
+  const validReply = Boolean(
+    decision.suggestedReply.trim()
+    && decision.replyGoal.trim()
+    && decision.internalAdvice.trim()
+    && decision.decisionBasis.trim()
+  );
+  if (!validReply) return current;
+
+  const customerText = analyzedCustomerMessages.join('\n');
+  const explicitConsultationText = /挽回|前任|分手|复合|感情|恋爱|男朋友|女朋友|老公|老婆|对象/.test(customerText);
+  const explicitConsultationNeed = ['emotional_need', 'solution_request', 'critical_update'].includes(
+    decision.customerNeed.kind
+  );
+  if (!acceptedFieldUpdates && !explicitConsultationText && !explicitConsultationNeed) return current;
+
   return {
     consultationDemandStatus: 'confirmed',
     aiAcknowledgementCompleted: true,
@@ -91,38 +161,61 @@ function canAdvanceFrom(
   stage: WechatFlowStage,
   consultationEntryState: WechatConsultationEntryState,
   eightQuestionState: EightQuestionState,
-  chatAnalysis: AnalysisResult | null | undefined
+  formalSummaryState: WechatFormalSummaryState
 ): boolean {
   if (stage === 'CONSULTATION_ENTRY') return hasCompletedConsultationEntry(consultationEntryState);
   if (stage === 'QUESTION_COLLECTION') return hasConfirmedEightQuestions(eightQuestionState);
-  if (stage === 'ANALYSIS_SUMMARY') {
-    return hasConfirmedEightQuestions(eightQuestionState) && hasValidSummary(chatAnalysis);
-  }
+  if (stage === 'ANALYSIS_SUMMARY') return formalSummaryState.status === 'generated';
   return false;
 }
 
 /**
- * Advances the persisted program stage through already-satisfied prerequisites
- * in order. A later stage can never be reached without passing its prior
- * program-controlled conditions, and AI-provided stage fields are ignored.
+ * Advances the persisted program stage by at most one step. AI-provided stage
+ * fields and rolling customer summaries never control this transition.
  */
 export function calculateWechatFlowStage(
   currentStage: WechatFlowStage,
   consultationEntryState: WechatConsultationEntryState,
   eightQuestionState: EightQuestionState,
-  chatAnalysis: AnalysisResult | null | undefined
+  formalSummaryState: WechatFormalSummaryState
 ): WechatFlowStage {
   const safeStage = isWechatFlowStage(currentStage) ? currentStage : 'CONSULTATION_ENTRY';
-  let index = STAGE_ORDER.indexOf(safeStage);
-  while (index >= 0 && index < STAGE_ORDER.length - 1 && canAdvanceFrom(
-    STAGE_ORDER[index],
+  const index = STAGE_ORDER.indexOf(safeStage);
+  if (index >= 0 && index < STAGE_ORDER.length - 1 && canAdvanceFrom(
+    safeStage,
     consultationEntryState,
     eightQuestionState,
-    chatAnalysis
+    formalSummaryState
   )) {
-    index += 1;
+    return STAGE_ORDER[index + 1];
   }
-  return STAGE_ORDER[index] ?? 'CONSULTATION_ENTRY';
+  return safeStage;
+}
+
+export function advanceWechatFlowState(
+  currentStage: WechatFlowStage,
+  consultationEntryState: WechatConsultationEntryState,
+  eightQuestionState: EightQuestionState,
+  formalSummaryState: WechatFormalSummaryState
+): { wechatFlowStage: WechatFlowStage; formalSummaryState: WechatFormalSummaryState } {
+  const wechatFlowStage = calculateWechatFlowStage(
+    currentStage,
+    consultationEntryState,
+    eightQuestionState,
+    formalSummaryState
+  );
+  if (currentStage === 'QUESTION_COLLECTION' && wechatFlowStage === 'ANALYSIS_SUMMARY') {
+    return {
+      wechatFlowStage,
+      formalSummaryState: {
+        status: 'pending',
+        content: '',
+        generatedAt: null,
+        sourceChatFingerprint: null,
+      },
+    };
+  }
+  return { wechatFlowStage, formalSummaryState };
 }
 
 /**
@@ -134,7 +227,7 @@ export function migrateWechatFlowStage(
   storedValue: unknown,
   consultationEntryState: WechatConsultationEntryState,
   eightQuestionState: EightQuestionState,
-  chatAnalysis: AnalysisResult | null | undefined
+  formalSummaryState: WechatFormalSummaryState
 ): WechatFlowStage {
   if (isWechatFlowStage(storedValue)) {
     return storedValue === 'CONSULTATION_ENTRY' || hasCompletedConsultationEntry(consultationEntryState)
@@ -142,7 +235,7 @@ export function migrateWechatFlowStage(
       : 'CONSULTATION_ENTRY';
   }
   if (!hasCompletedConsultationEntry(consultationEntryState)) return 'CONSULTATION_ENTRY';
-  if (hasConfirmedEightQuestions(eightQuestionState) && hasValidSummary(chatAnalysis)) return 'PHONE_GUIDE';
+  if (hasConfirmedEightQuestions(eightQuestionState) && formalSummaryState.status === 'generated') return 'PHONE_GUIDE';
   if (hasConfirmedEightQuestions(eightQuestionState)) return 'ANALYSIS_SUMMARY';
   return 'QUESTION_COLLECTION';
 }

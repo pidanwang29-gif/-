@@ -8,9 +8,8 @@ import {
   buildUpgradeValueScriptPrompt,
   buildUpgradeCrisisPrompt,
 } from './prompts';
-import { AppState, StrategyReevaluationRequest, TacticalPlan } from './types';
+import { AppState, DEFAULT_PHONE_INPUTS, StrategyReevaluationRequest, TacticalPlan } from './types';
 import { toPromptState } from './case/casePromptAdapter';
-import { buildPhoneIntelligencePatch } from './customer/phoneIntelligence';
 import { mapTacticalPlanToCurrentTutorStrategy } from './tutor/tutorStrategyAnalysis';
 import { generateTutorDecisionPipeline, TutorDecisionPipelineResult } from './tutor/tutorDecisionPipeline';
 
@@ -69,26 +68,20 @@ async function runCards<K extends string>(
 // ---------- Per-tab generation ----------
 
 export async function generatePhone(ctx: AppContext, signal?: AbortSignal): Promise<void> {
-  const { state, setPhoneOutputs, setCustomerIntelligence } = ctx;
-  const generated: AppState['phoneOutputs'] = {
-    deepDiagnosis: '', salesRhythm: '',
-    objectionA: '', objectionB: '', objectionC: '', objectionD: '', objectionE: '',
+  const { state, setPhoneOutputs } = ctx;
+  // Phone planning is based on pre-call knowledge only. The phone-page deep clues
+  // remain available for the later phone information-collection workflow.
+  const phonePlanningState: AppState = {
+    ...state,
+    phoneInputs: { ...DEFAULT_PHONE_INPUTS },
   };
   setPhoneOutputs({
     deepDiagnosis: '', salesRhythm: '',
     objectionA: '', objectionB: '', objectionC: '', objectionD: '', objectionE: '',
   });
-  await runCards(PHONE_CARDS, toPromptState(state), (key, chunk) => {
-    generated[key] += chunk;
+  await runCards(PHONE_CARDS, toPromptState(phonePlanningState), (key, chunk) => {
     setPhoneOutputs((prev) => ({ ...prev, [key]: prev[key] + chunk }));
   }, signal);
-  try {
-    setCustomerIntelligence((current) =>
-      buildPhoneIntelligencePatch(current, state.caseData, state.phoneInputs, generated)
-    );
-  } catch {
-    // Customer intelligence is an isolated secondary update. Phone output remains valid.
-  }
 }
 
 export async function generateTutor(ctx: AppContext, signal?: AbortSignal): Promise<void> {

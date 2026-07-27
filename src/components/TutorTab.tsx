@@ -28,6 +28,7 @@ import {
 import { CopyButton, EmptyState, ErrorBanner } from './ui';
 import HistoryDrawer, { HistoryEntry } from './HistoryDrawer';
 import TutorChat from './TutorChat';
+import CollapsibleCard from './common/CollapsibleCard';
 
 interface Props {
   ctx: AppContext;
@@ -331,19 +332,19 @@ export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
 
         {/* Emergency Script */}
         {state.tutorOutputs.emergencyScript && (
-          <div className="relative overflow-hidden rounded-xl border border-red-200 bg-red-50 p-4 space-y-2.5 animate-slide-up shadow-sm">
+          <CollapsibleCard
+            defaultCollapsed={false}
+            className="relative overflow-hidden rounded-xl border border-red-200 bg-red-50 p-4 animate-slide-up shadow-sm"
+            titleClassName="pt-0.5 text-sm font-bold text-red-700"
+            contentClassName="pt-2.5"
+            title={<span className="flex items-center gap-2"><Siren size={16} />⚠️ 紧急擦屁股方案</span>}
+            headerActions={<CopyButton text={state.tutorOutputs.emergencyScript} />}
+          >
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-red-500 via-red-600 to-red-500" />
-            <div className="flex items-center justify-between pt-0.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-red-700">
-                <Siren size={16} />
-                ⚠️ 紧急擦屁股方案
-              </div>
-              <CopyButton text={state.tutorOutputs.emergencyScript} />
-            </div>
             <div className="text-sm leading-relaxed text-ink-100 whitespace-pre-wrap">
               {state.tutorOutputs.emergencyScript}
             </div>
-          </div>
+          </CollapsibleCard>
         )}
 
         {streaming.tacticalPlan && !state.tacticalPlan && (
@@ -356,44 +357,74 @@ export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
 
         {state.tacticalPlan && (
           <>
-            <div className="glass-card p-4 space-y-3 border-amber-200">
-              <h3 className="section-title"><Target size={16} className="text-gold-600" />战略报告</h3>
+            <CollapsibleCard
+              title={<span className="section-title"><Target size={16} className="text-gold-600" />战略报告</span>}
+              className="glass-card p-4 border-amber-200"
+              contentClassName="space-y-3 pt-3"
+            >
               <div className="grid gap-2 sm:grid-cols-2 text-sm text-ink-100">
                 <p><span className="font-semibold">当前关系判断：</span>{state.tacticalPlan.strategyReport.relationshipAssessment || '暂无'}</p>
                 <p><span className="font-semibold">当前局势：</span>{state.tacticalPlan.strategyReport.currentSituation || '暂无'}</p>
                 <p><span className="font-semibold">当前阶段：</span>{state.tacticalPlan.strategyReport.currentPhase}</p>
+                <p><span className="font-semibold">关系阶段：</span>{state.tacticalPlan.strategyReport.currentRelationshipStage || state.tacticalPlan.strategyReport.currentPhase}</p>
+                <p><span className="font-semibold">阶段目标：</span>{state.tacticalPlan.strategyReport.stageGoal || state.tacticalPlan.executionPlan.strategicGoal || '暂无'}</p>
                 <p><span className="font-semibold">核心矛盾：</span>{state.tacticalPlan.strategyReport.coreProblem || '暂无'}</p>
                 <p><span className="font-semibold">战略选择：</span>{state.tacticalPlan.strategyReport.selectedStrategy}</p>
               </div>
               <p className="text-sm leading-relaxed text-ink-200"><span className="font-semibold">判断依据：</span>{state.tacticalPlan.strategyReport.strategyReason}</p>
+              <p className="text-sm leading-relaxed text-ink-200"><span className="font-semibold">阶段原因：</span>{state.tacticalPlan.strategyReport.stageReason || state.tacticalPlan.strategyReport.strategyReason || '暂无'}</p>
               <p className="text-sm leading-relaxed text-emerald-700"><span className="font-semibold">支持证据：</span>{state.tacticalPlan.strategyReport.supportingEvidence.join('；') || '暂无'}</p>
               <p className="text-sm leading-relaxed text-amber-700"><span className="font-semibold">反向证据：</span>{state.tacticalPlan.strategyReport.contradictingEvidence.join('；') || '暂无'}</p>
               <p className="text-sm leading-relaxed text-red-700"><span className="font-semibold">风险：</span>{state.tacticalPlan.strategyReport.risks.join('；') || '暂无'}</p>
               <p className="text-sm leading-relaxed text-ink-400"><span className="font-semibold">不确定因素：</span>{state.tacticalPlan.strategyReport.uncertainFactors.join('；') || '暂无'}</p>
-            </div>
+              {(state.tacticalPlan.strategyReport.recoveryRoadmap?.length ?? 0) > 0 && (
+                <div className="space-y-2 rounded-lg border border-amber-100 bg-amber-50 p-3">
+                  <p className="text-sm font-semibold text-amber-800">挽回路线规划</p>
+                  {state.tacticalPlan.strategyReport.recoveryRoadmap.map((stage, index) => (
+                    <div key={`${stage.name}_${index}`} className="text-sm leading-relaxed text-ink-200">
+                      <p className="font-semibold">阶段{index + 1}：{stage.name}</p>
+                      <p>目标：{stage.goal || '暂无'}</p>
+                      <p>进入条件：{stage.entryConditions.join('；') || '暂无'}</p>
+                      <p>退出条件：{stage.exitConditions.join('；') || '暂无'}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CollapsibleCard>
 
-            <div className="glass-card p-4 space-y-3 border-sky-200">
-              <h3 className="section-title"><CalendarDays size={16} className="text-sky-600" />执行计划</h3>
+            <CollapsibleCard
+              title={<span className="section-title"><CalendarDays size={16} className="text-sky-600" />执行计划</span>}
+              className="glass-card p-4 border-sky-200"
+              contentClassName="space-y-3 pt-3"
+            >
               <div className="grid gap-2 sm:grid-cols-2 text-sm text-ink-100">
                 <p><span className="font-semibold">阶段窗口：</span>{state.tacticalPlan.executionPlan.phaseWindow || '暂无'}</p>
                 <p><span className="font-semibold">战略目标：</span>{state.tacticalPlan.executionPlan.strategicGoal || '暂无'}</p>
                 <p><span className="font-semibold">进入条件：</span>{state.tacticalPlan.executionPlan.entryConditions.join('；') || '暂无'}</p>
                 <p><span className="font-semibold">转换条件：</span>{state.tacticalPlan.executionPlan.exitConditions.join('；') || '暂无'}</p>
+                <p><span className="font-semibold">正向指标：</span>{state.tacticalPlan.executionPlan.progressIndicators?.positive.join('；') || '暂无'}</p>
+                <p><span className="font-semibold">负向指标：</span>{state.tacticalPlan.executionPlan.progressIndicators?.negative.join('；') || '暂无'}</p>
               </div>
               <div className="space-y-2">
                 {state.tacticalPlan.executionPlan.dayPlan.map((day) => (
                   <div key={day.day} className="rounded-lg border border-sky-100 bg-sky-50 p-3 text-sm text-ink-100">
                     <p className="font-bold text-sky-700">{day.day} · {day.objective}</p>
                     <p className="mt-1">动作：{day.action || '暂无'}</p>
+                    <p className="mt-1">客户动作：{day.clientActions?.join('；') || '暂无'}</p>
+                    <p className="mt-1">导师动作：{day.tutorActions?.join('；') || '暂无'}</p>
+                    <p className="mt-1 text-emerald-700">观察指标：{day.observationIndicators?.join('；') || '暂无'}</p>
                     <p className="mt-1 text-red-700">限制：{day.restrictions.join('；') || '暂无'}</p>
                     <p className="mt-1 text-ink-400">预期：{day.expectedOutcome || '暂无'}</p>
                   </div>
                 ))}
               </div>
-            </div>
+            </CollapsibleCard>
 
-            <div className="glass-card p-4 space-y-3 border-emerald-200">
-              <h3 className="section-title"><MessageSquare size={16} className="text-emerald-600" />沟通执行</h3>
+            <CollapsibleCard
+              title={<span className="section-title"><MessageSquare size={16} className="text-emerald-600" />沟通执行</span>}
+              className="glass-card p-4 border-emerald-200"
+              contentClassName="space-y-3 pt-3"
+            >
               <p className="text-sm text-ink-100"><span className="font-semibold">聊天原则：</span>{state.tacticalPlan.communicationGuide.communicationPrinciples.join('；') || '暂无'}</p>
               <p className="text-sm text-ink-100"><span className="font-semibold">回复方向：</span>{state.tacticalPlan.communicationGuide.replyDirection.join('；') || '暂无'}</p>
               <p className="text-sm text-ink-100"><span className="font-semibold">情绪边界：</span>{state.tacticalPlan.communicationGuide.emotionalBoundary.join('；') || '暂无'}</p>
@@ -406,7 +437,7 @@ export default function TutorTab({ ctx, fullLifecycleRunning }: Props) {
                   </div>
                 ))}
               </div>
-            </div>
+            </CollapsibleCard>
           </>
         )}
 

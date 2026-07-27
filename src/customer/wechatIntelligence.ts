@@ -1,37 +1,18 @@
-import { CaseExtraction } from '../case/caseSync';
 import {
-  CaseData,
   CaseState,
   CustomerIntelligence,
   CustomerIntelligenceCurrentState,
   CustomerIntelligenceInsights,
-  CustomerIntelligenceProfile,
+  TurnDecision,
 } from '../types';
 import { CustomerIntelligencePatch } from './CustomerIntelligence';
 
-const CONTACT_LABELS: Record<CaseData['contactStatus'], string> = {
-  normal: '微信联系正常',
-  wechat_blocked: '微信被拉黑',
-  wechat_deleted: '微信被删除',
-  phone_blocked: '电话拒接或全网拉黑',
-};
-
-function joinFacts(items: Array<[string, string]>): string {
-  return items
-    .filter(([, value]) => value.trim().length > 0)
-    .map(([label, value]) => `${label}：${value.trim()}`)
-    .join('；');
-}
-
 function changedLines(
   current: CustomerIntelligence,
-  profile: Partial<CustomerIntelligenceProfile>,
   currentState: Partial<CustomerIntelligenceCurrentState>,
   insights: Partial<CustomerIntelligenceInsights>
 ): string[] {
   const comparisons: Array<[string, string, string | undefined]> = [
-    ['基础情况', current.profile.basicSituation, profile.basicSituation],
-    ['关系背景', current.profile.relationshipBackground, profile.relationshipBackground],
     ['当前情绪', current.currentState.emotion, currentState.emotion],
     ['当前咨询阶段', current.currentState.consultationStage, currentState.consultationStage],
     ['信任程度', current.currentState.trustLevel, currentState.trustLevel],
@@ -50,27 +31,10 @@ function changedLines(
 
 export function buildWeChatIntelligencePatch(
   current: CustomerIntelligence,
-  caseData: CaseData,
   caseState: CaseState,
-  result: CaseExtraction
+  result: TurnDecision
 ): CustomerIntelligencePatch {
   const timestamp = Date.now();
-  const basicSituation = joinFacts([
-    ['双方年龄', caseData.age],
-    ['恋爱时间', caseData.duration],
-    ['分手多久', caseData.breakupDays],
-  ]);
-  const relationshipBackground = joinFacts([
-    ['分手原因', caseData.breakupReason],
-    ['争吵原因', caseData.fightTrigger],
-    ['分手提出方', caseData.whoBrokeUp],
-    ['联系状态', CONTACT_LABELS[caseData.contactStatus]],
-  ]);
-
-  const profile: Partial<CustomerIntelligenceProfile> = {
-    ...(basicSituation ? { basicSituation } : {}),
-    ...(relationshipBackground ? { relationshipBackground } : {}),
-  };
   const currentState: Partial<CustomerIntelligenceCurrentState> = {
     ...(caseState.customerEmotion ? { emotion: caseState.customerEmotion } : {}),
     consultationStage: caseState.stage,
@@ -81,7 +45,6 @@ export function buildWeChatIntelligencePatch(
     ...(caseState.coreProblem ? { coreProblem: caseState.coreProblem } : {}),
     ...(caseState.primaryConflict ? { relationshipConflict: caseState.primaryConflict } : {}),
     ...(caseState.customerNeed ? { psychologicalNeed: caseState.customerNeed } : {}),
-    ...(caseData.actions ? { behaviorPattern: caseData.actions } : {}),
   };
 
   const latestLines = [
@@ -93,7 +56,7 @@ export function buildWeChatIntelligencePatch(
     currentState.emotion ? `- 当前情绪：${currentState.emotion}` : '',
     currentState.currentRisk ? `- 当前风险：${currentState.currentRisk}` : '',
   ].filter(Boolean);
-  const changes = changedLines(current, profile, currentState, insights);
+  const changes = changedLines(current, currentState, insights);
   const content = [
     '【本次最新认知】',
     ...(latestLines.length ? latestLines : ['- 本次未形成新的结构化认知']),
@@ -103,7 +66,6 @@ export function buildWeChatIntelligencePatch(
   ].join('\n');
 
   return {
-    profile,
     currentState,
     insights,
     memories: [

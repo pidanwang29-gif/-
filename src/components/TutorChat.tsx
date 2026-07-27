@@ -5,6 +5,7 @@ import { TutorChatMessage, TutorChatTask, TutorDecision, TutorTaskRecommendation
 import { analyzeTutorChatProblems, analyzeTutorChatToday, generateTutorDailyReview, generateTutorReplySuggestion, resolveTutorDecision, summarizeTutorChatHistory } from '../tutor/tutorChatAnalysis';
 import { hasActiveKey } from '../ai';
 import { reevaluateTutorStrategy } from '../generate';
+import CollapsibleCard from './common/CollapsibleCard';
 
 export default function TutorChat({ ctx }: { ctx: AppContext }) {
   const { state, setTutorChat, setCustomerIntelligence, setTutorDecision, setTutorEventRecords, setTutorEventHistory } = ctx;
@@ -625,9 +626,13 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
               <SummaryItem label="今日重点" value={state.tutorChat.todayExecutionPlan.todayGoal || state.tutorChat.todayFocus} />
             </div>
             {state.tutorChat.todayExecutionPlan.todayGoal ? (
-              <details className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                <summary className="cursor-pointer text-sm font-semibold text-emerald-800">今日陪跑执行方案{state.tutorChat.todayExecutionPlan.planDay ? ` · ${state.tutorChat.todayExecutionPlan.planDay}` : ''} · {state.tutorChat.todayExecutionPlan.todayGoal}</summary>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <CollapsibleCard
+                title={`今日陪跑执行方案${state.tutorChat.todayExecutionPlan.planDay ? ` · ${state.tutorChat.todayExecutionPlan.planDay}` : ''} · ${state.tutorChat.todayExecutionPlan.todayGoal}`}
+                className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3"
+                titleClassName="text-sm font-semibold text-emerald-800"
+                contentClassName="pt-3"
+              >
+                <div className="grid gap-2 sm:grid-cols-2">
                   <RecommendationRow label="今日战略" value={state.tutorChat.todayExecutionPlan.todayStrategy} />
                   <RecommendationRow label="必要条件" value={state.tutorChat.todayExecutionPlan.requiredConditions.join('\n')} />
                   <RecommendationRow label="聊天执行步骤" value={state.tutorChat.todayExecutionPlan.executionSteps.map((step, index) => `${index + 1}. ${step}`).join('\n')} />
@@ -635,7 +640,7 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
                   <RecommendationRow label="今日禁止行为" value={state.tutorChat.todayExecutionPlan.forbiddenActions.join('\n')} />
                   <RecommendationRow label="预期结果" value={state.tutorChat.todayExecutionPlan.expectedOutcome} />
                 </div>
-              </details>
+              </CollapsibleCard>
             ) : <EmptyState text={sevenDayPlanText ? '尚未生成今日陪跑执行方案。' : '暂无七天计划，当前没有今日执行方案。'} />}
             <details className="mt-3 rounded-lg border border-ink-700 bg-white p-3">
               <summary className="cursor-pointer text-xs font-semibold text-ink-500">展开客户战况详情与手动调整</summary>
@@ -674,31 +679,39 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
               <StatusBadge tone="blue" label={!hasStrategy ? '暂无' : state.currentTutorStrategy.strategyStatus === 'expired' ? '过期' : '执行中'} />
             </div>
             {!hasStrategy ? <EmptyState text="暂无战略。请先在第三阶段生成导师战术方案。" /> : (
-              <details className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
-                <summary className="cursor-pointer text-sm font-semibold text-blue-800">{state.currentTutorStrategy.currentStage || '未标注阶段'} · {state.currentTutorStrategy.coreStrategy || '未填写核心策略'}</summary>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <CollapsibleCard
+                title={`${state.currentTutorStrategy.currentStage || '未标注阶段'} · ${state.currentTutorStrategy.coreStrategy || '未填写核心策略'}`}
+                className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3"
+                titleClassName="text-sm font-semibold text-blue-800"
+                contentClassName="pt-3"
+              >
+                <div className="grid gap-2 sm:grid-cols-2">
                   <RecommendationRow label="核心目标" value={state.currentTutorStrategy.currentGoal} />
                   <RecommendationRow label="核心策略" value={state.currentTutorStrategy.coreStrategy} />
                   <RecommendationRow label="禁止行为" value={state.currentTutorStrategy.forbiddenBehaviors.join('\n')} />
                   <RecommendationRow label="沟通原则" value={state.currentTutorStrategy.communicationPrinciples.join('\n')} />
                 </div>
                 <p className="mt-2 text-[11px] text-ink-500">战略版本 v{state.currentTutorStrategy.version} · 生成时间 {formatTime(state.currentTutorStrategy.lastGeneratedAt)}</p>
-              </details>
+              </CollapsibleCard>
             )}
           </section>
 
           <section className="order-3 glass-card p-4">
             <h3 className="section-title"><AlertTriangle size={15} className="text-orange-600" />第三 · 关键事件中心</h3>
             {recommendedEvent && (
-              <div className="mt-3 rounded-xl border border-orange-200 bg-orange-50 p-3">
-                <p className="text-[11px] font-bold text-orange-700">AI推荐优先处理</p>
+              <CollapsibleCard
+                title="AI推荐优先处理"
+                className="mt-3 rounded-xl border border-orange-200 bg-orange-50 p-3"
+                titleClassName="text-[11px] font-bold text-orange-700"
+                contentClassName="pt-2"
+              >
                 <p className="mt-1 text-sm font-semibold text-ink-100">{recommendedEvent.title || recommendedEvent.eventType}</p>
                 <p className="mt-1 text-xs leading-relaxed text-ink-300">原因：{state.tutorDecision?.linkedEventId === recommendedEvent.id ? state.tutorDecision.decisionReason || '当前军师决策正在处理该事件。' : '该事件尚未解决，需要持续跟进执行结果。'}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button type="button" onClick={() => { setSelectedEventId(recommendedEvent.id); setShowEventPicker(false); }} className="btn-gold text-xs">采用AI推荐</button>
                   <button type="button" onClick={() => setShowEventPicker((value) => !value)} className="btn-ghost text-xs">选择其他事件</button>
                 </div>
-              </div>
+              </CollapsibleCard>
             )}
             <div className={`mt-3 grid gap-2 ${showEventPicker ? '' : 'sm:grid-cols-2'}`}>
               {unresolvedEvents.length === 0 && <p className="text-sm text-ink-400">暂无未解决战略事件。</p>}
@@ -714,8 +727,13 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
               })}
             </div>
             {selectedEvent && (
-              <div className="mt-3 rounded-xl border border-orange-200 bg-white p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-ink-100">事件详情 · {selectedEvent.title || selectedEvent.eventType}</p><select value={selectedEvent.status} onChange={(change) => updateEventStatus(selectedEvent.id, change.target.value as 'pending' | 'processing')} className="rounded-md border border-orange-200 bg-white px-2 py-1 text-xs text-ink-100"><option value="pending">待处理</option><option value="processing">处理中</option></select></div>
+              <CollapsibleCard
+                title={`事件详情 · ${selectedEvent.title || selectedEvent.eventType}`}
+                className="mt-3 rounded-xl border border-orange-200 bg-white p-4"
+                titleClassName="text-sm font-bold text-ink-100"
+                contentClassName="pt-3"
+                headerActions={<select value={selectedEvent.status} onChange={(change) => updateEventStatus(selectedEvent.id, change.target.value as 'pending' | 'processing')} className="rounded-md border border-orange-200 bg-white px-2 py-1 text-xs text-ink-100"><option value="pending">待处理</option><option value="processing">处理中</option></select>}
+              >
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   <RecommendationRow label="触发消息" value={selectedEvent.customerMessage} />
                   <RecommendationRow label="发生时间" value={new Date(selectedEvent.createdAt).toLocaleString('zh-CN')} />
@@ -732,7 +750,7 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
                 <p className="mt-2 text-sm text-ink-300"><span className="font-semibold">执行记录：</span>{selectedEvent.resolution || '尚未填写最终执行结果'}</p>
                 {state.tutorDecision?.linkedEventId === selectedEvent.id && state.tutorDecision.closureSuggested && <p className="mt-2 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">AI建议关闭：{state.tutorDecision.closureReason || '已达到当前解决条件，请导师确认。'}</p>}
                 <div className="mt-3 flex justify-end"><button type="button" onClick={() => resolveTutorEvent(selectedEvent.id)} className="btn-ghost text-xs"><Check size={13} />标记已解决</button></div>
-              </div>
+              </CollapsibleCard>
             )}
             <details className="mt-3 rounded-lg border border-ink-700 bg-white p-3">
               <summary className="cursor-pointer text-xs font-semibold text-ink-500">历史关键事件（{state.tutorEventHistory.length}）</summary>
@@ -751,11 +769,12 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
           </section>
 
           <section className="order-5 glass-card p-4">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="section-title">客户消息分析</h3>
-              <button type="button" onClick={() => aiAvailable ? void runProblemAnalysis() : openApiSettings()} disabled={analysisLoading} className="btn-gold text-xs disabled:opacity-60">{analysisLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}{analysisLoading ? '解析中…' : aiAvailable ? '解析客户问题' : 'AI未配置 · 去设置'}</button>
-            </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <CollapsibleCard
+              title={<span className="section-title">客户消息分析</span>}
+              contentClassName="pt-3"
+              headerActions={<button type="button" onClick={() => aiAvailable ? void runProblemAnalysis() : openApiSettings()} disabled={analysisLoading} className="btn-gold text-xs disabled:opacity-60">{analysisLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}{analysisLoading ? '解析中…' : aiAvailable ? '解析客户问题' : 'AI未配置 · 去设置'}</button>}
+            >
+            <div className="grid gap-2 sm:grid-cols-2">
               <AnalysisItem label="客户当前问题分析" value={state.tutorChat.analysisResult.problemJudgment || intelligence.insights.coreProblem} />
               <AnalysisItem label="情绪状态判断" value={state.tutorChat.analysisResult.emotionAssessment || intelligence.currentState.emotion} />
               <AnalysisItem label="风险提醒" value={state.tutorChat.analysisResult.riskAlert || state.tutorChat.currentRisk || intelligence.currentState.currentRisk} warning />
@@ -764,6 +783,7 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
               <AnalysisItem label="今日重点" value={state.tutorChat.todayAnalysis.todayFocus || state.tutorChat.todayFocus} />
             </div>
             {analysisError ? <p className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-700">{analysisError}</p> : <p className="mt-3 text-[11px] text-ink-500">人工解析 · 更新时间：{state.tutorChat.realtimeAnalysisUpdatedAt ? new Date(state.tutorChat.realtimeAnalysisUpdatedAt).toLocaleString('zh-CN') : '尚未解析'}</p>}
+            </CollapsibleCard>
           </section>
 
           <section className="order-4 glass-card p-4">
@@ -771,9 +791,14 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
               <h3 className="section-title"><Compass size={15} className="text-gold-600" />第四 · 军师决策</h3>
               <button type="button" onClick={() => aiAvailable ? void regenerateTutorDecision() : openApiSettings()} disabled={decisionLoading || !selectedEvent} className="btn-ghost text-xs disabled:opacity-50">{decisionLoading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}{decisionLoading ? '生成中…' : aiAvailable ? '重新生成军师决策' : 'AI未配置 · 去设置'}</button>
             </div>
-            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-bold text-amber-800">{state.tutorDecision ? '当前生效决策' : '暂无即时军师决策'}</p>{state.tutorDecision && <span className="rounded-full bg-amber-600 px-2 py-1 text-[10px] font-bold text-white">{state.tutorDecision.eventImpact === 'high' ? '高' : state.tutorDecision.eventImpact === 'medium' ? '中' : '低'}影响</span>}</div>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <CollapsibleCard
+              title={state.tutorDecision ? '当前生效决策' : '暂无即时军师决策'}
+              className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4"
+              titleClassName="text-xs font-bold text-amber-800"
+              contentClassName="pt-3"
+              headerActions={state.tutorDecision ? <span className="rounded-full bg-amber-600 px-2 py-1 text-[10px] font-bold text-white">{state.tutorDecision.eventImpact === 'high' ? '高' : state.tutorDecision.eventImpact === 'medium' ? '中' : '低'}影响</span> : undefined}
+            >
+              <div className="grid gap-2 sm:grid-cols-2">
                 <RecommendationRow label="触发事件" value={state.tutorDecision ? `${decisionEvent?.title || state.tutorDecision.eventType}（${state.tutorDecision.linkedEventId}）` : ''} />
                 <RecommendationRow label="军师判断" value={state.tutorDecision?.currentJudgment || ''} />
                 <RecommendationRow label="决策原因" value={state.tutorDecision?.decisionReason || ''} />
@@ -786,9 +811,15 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
                 <div className="mt-2 grid gap-1 text-xs text-ink-300 sm:grid-cols-2"><EvidenceItem available={intelligenceAvailable} label="客户认知库" /><EvidenceItem available={state.tutorChat.messages.length > 0} label="最近聊天记录" /><EvidenceItem available={state.tutorEventHistory.length > 0} label="历史关键事件" /><EvidenceItem available={hasStrategy} label="当前战略" /></div>
                 <p className="mt-2 text-xs leading-relaxed text-ink-300">来源：{state.tutorDecision ? `${state.tutorDecision.source} · ${formatTime(state.tutorDecision.createdAt)}` : '暂无决策来源'}</p>
               </div>
-            </div>
+            </CollapsibleCard>
             {decisionError && <p className="mt-2 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-700">{decisionError}</p>}
-            <div className="mt-4 flex items-center justify-between gap-3"><h3 className="section-title"><Sparkles size={15} className="text-blue-600" />第五 · 聊天AI执行</h3><button type="button" onClick={() => aiAvailable ? void runReplySuggestion() : openApiSettings()} disabled={replyLoading} className="btn-gold text-xs disabled:opacity-60">{replyLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}{replyLoading ? '生成中…' : aiAvailable ? '生成回复建议' : 'AI未配置 · 去设置'}</button></div>
+            <CollapsibleCard
+              title={<span className="section-title"><Sparkles size={15} className="text-blue-600" />第五 · 聊天AI执行</span>}
+              defaultCollapsed={false}
+              className="mt-4"
+              contentClassName="pt-3"
+              headerActions={<button type="button" onClick={() => aiAvailable ? void runReplySuggestion() : openApiSettings()} disabled={replyLoading} className="btn-gold text-xs disabled:opacity-60">{replyLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}{replyLoading ? '生成中…' : aiAvailable ? '生成回复建议' : 'AI未配置 · 去设置'}</button>}
+            >
             <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3">
               <p className="text-[11px] font-bold text-blue-700">执行来源</p>
               <p className="mt-1 text-sm text-ink-100"><span className="font-semibold">战略ID：</span>{hasStrategy ? `v${state.currentTutorStrategy.version}` : '无'}</p>
@@ -817,18 +848,27 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
               </div>
             </div>
             <p className="mt-2 text-[11px] text-ink-500">更新时间：{state.tutorChat.replySuggestionUpdatedAt ? new Date(state.tutorChat.replySuggestionUpdatedAt).toLocaleString('zh-CN') : '尚未生成'}</p>
+            </CollapsibleCard>
           </section>
 
           <section className="order-6 glass-card p-4">
             <h3 className="section-title"><ClipboardCheck size={15} className="text-emerald-600" />第六 · 任务中心</h3>
-            <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3">
-              <p className="text-[11px] font-bold text-red-700">突发情况处理方案</p>
-              <p className="mt-2 text-sm text-ink-100"><span className="font-semibold">当前突发：</span>{state.tutorDecision?.eventDescription || '暂无突发事件'}</p>
+            <CollapsibleCard
+              title="突发情况处理方案"
+              className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3"
+              titleClassName="text-[11px] font-bold text-red-700"
+              contentClassName="pt-2"
+            >
+              <p className="text-sm text-ink-100"><span className="font-semibold">当前突发：</span>{state.tutorDecision?.eventDescription || '暂无突发事件'}</p>
               <p className="mt-1 text-sm leading-relaxed text-ink-100"><span className="font-semibold">军师建议：</span>{state.tutorDecision?.resolutionPlan.steps.join('；') || '暂无突发事件任务。'}</p>
               <p className="mt-1 text-xs font-semibold text-red-700">执行状态：{state.tutorDecision ? eventStatusLabel(decisionEvent?.status || 'pending') : '暂无'}</p>
-            </div>
-            <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-              <p className="text-[11px] font-bold text-emerald-700">手把手带练 · 定制化7天破冰破局排期</p>
+            </CollapsibleCard>
+            <CollapsibleCard
+              title="手把手带练 · 定制化7天破冰破局排期"
+              className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3"
+              titleClassName="text-[11px] font-bold text-emerald-700"
+              contentClassName="pt-3"
+            >
               {!sevenDayPlanText ? <p className="mt-3 text-sm text-ink-400">尚未生成7天计划。</p> : <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {sevenDayItems.map((item) => (
                   <div key={item.day} className={`rounded-lg border p-3 ${item.status === 'completed' ? 'border-emerald-200 bg-white' : item.status === 'current' ? 'border-blue-300 bg-blue-50 shadow-sm' : 'border-ink-700 bg-white'}`}>
@@ -837,12 +877,17 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
                   </div>
                 ))}
               </div>}
-            </div>
-            <h4 className="mt-4 text-sm font-bold text-ink-100">AI任务调整建议</h4>
+            </CollapsibleCard>
+            <CollapsibleCard
+              title="AI任务调整建议"
+              className="mt-4"
+              titleClassName="text-sm font-bold text-ink-100"
+              contentClassName="pt-3"
+            >
             {state.tutorChat.taskRecommendation.action === 'none' ? (
-              <p className="mt-3 text-sm text-ink-400">暂无需要调整的任务。</p>
+              <p className="text-sm text-ink-400">暂无需要调整的任务。</p>
             ) : (
-              <div className="mt-3 space-y-2">
+              <div className="space-y-2">
                 <RecommendationRow label="当前任务问题" value={state.tutorChat.taskRecommendation.currentTaskProblem} />
                 <RecommendationRow label="推荐调整" value={actionLabel(state.tutorChat.taskRecommendation.action)} />
                 <RecommendationRow label="调整原因" value={state.tutorChat.taskRecommendation.reason} />
@@ -860,10 +905,15 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
                 </div>
               </div>
             )}
-            <div className="mt-3 border-t border-ink-700 pt-3">
-              <p className="text-[11px] font-semibold text-ink-500">下一步陪跑方向</p>
-              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ink-300">{state.tutorChat.analysisResult.suggestedDirection || '暂无下一步陪跑方向。'}</p>
-            </div>
+            </CollapsibleCard>
+            <CollapsibleCard
+              title="下一步陪跑方向"
+              className="mt-3 border-t border-ink-700 pt-3"
+              titleClassName="text-[11px] font-semibold text-ink-500"
+              contentClassName="pt-2"
+            >
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-300">{state.tutorChat.analysisResult.suggestedDirection || '暂无下一步陪跑方向。'}</p>
+            </CollapsibleCard>
           </section>
 
           <section className="order-6 glass-card p-4">
@@ -905,15 +955,34 @@ export default function TutorChat({ ctx }: { ctx: AppContext }) {
             </div>
             {dailyReviewError && <p className="mt-2 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-700">{dailyReviewError}</p>}
             {latestDailyReview ? (
-              <div className="mt-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-ink-100">今日复盘</p><p className="text-[11px] text-ink-500">{latestDailyReview.date} · {new Date(latestDailyReview.createdAt).toLocaleTimeString('zh-CN')}</p></div>
+              <CollapsibleCard
+                title="今日复盘"
+                className="mt-3"
+                titleClassName="text-sm font-bold text-ink-100"
+                contentClassName="space-y-2 pt-3"
+                headerActions={<p className="text-[11px] text-ink-500">{latestDailyReview.date} · {new Date(latestDailyReview.createdAt).toLocaleTimeString('zh-CN')}</p>}
+              >
                 <RecommendationRow label="客户变化" value={[latestDailyReview.customerStatusChange, latestDailyReview.emotionChange, latestDailyReview.customerProgress].filter(Boolean).join('\n')} />
                 <RecommendationRow label="事件变化" value={[latestDailyReview.newProblem, latestDailyReview.riskChange].filter(Boolean).join('\n')} />
                 <RecommendationRow label="任务完成" value={latestDailyReview.executionChange} />
                 <RecommendationRow label="明日重点" value={latestDailyReview.tomorrowFocus} />
                 <div className="flex flex-wrap gap-2 rounded-lg border border-violet-100 bg-violet-50 p-3 text-[11px] font-semibold text-violet-700"><span>当前战略：{hasStrategy ? `v${state.currentTutorStrategy.version}` : '无'}</span><span>· 当前未解决事件 {unresolvedEvents.length}</span><span>· 今日任务 {state.tutorChat.todayTasks.filter((task) => task.type === 'today').length}</span></div>
-                {state.tutorChat.dailyReviews.length > 1 && <details className="rounded-lg border border-ink-700 bg-white p-3"><summary className="cursor-pointer text-xs font-semibold text-ink-500">历史复盘（{state.tutorChat.dailyReviews.length - 1}）</summary><div className="mt-2 space-y-2">{state.tutorChat.dailyReviews.slice(0, -1).reverse().map((review) => <div key={review.id} className="border-l-2 border-violet-300 pl-2"><p className="text-[10px] text-ink-500">{review.date}</p><p className="text-xs text-ink-200">{review.customerProgress || review.customerStatusChange || '暂无内容'}</p></div>)}</div></details>}
-              </div>
+                {state.tutorChat.dailyReviews.length > 1 && (
+                  <CollapsibleCard
+                    title={`历史复盘（${state.tutorChat.dailyReviews.length - 1}）`}
+                    className="rounded-lg border border-ink-700 bg-white p-3"
+                    titleClassName="text-xs font-semibold text-ink-500"
+                    contentClassName="mt-2 space-y-2"
+                  >
+                    {state.tutorChat.dailyReviews.slice(0, -1).reverse().map((review) => (
+                      <div key={review.id} className="border-l-2 border-violet-300 pl-2">
+                        <p className="text-[10px] text-ink-500">{review.date}</p>
+                        <p className="text-xs text-ink-200">{review.customerProgress || review.customerStatusChange || '暂无内容'}</p>
+                      </div>
+                    ))}
+                  </CollapsibleCard>
+                )}
+              </CollapsibleCard>
             ) : <p className="mt-3 text-sm text-ink-400">尚未生成每日复盘。</p>}
             <div className="mt-3 border-t border-ink-700 pt-3 text-xs text-ink-500">聊天摘要：{latestChatSummary ? `${latestChatSummary.period}（共 ${state.tutorChat.chatSummaries.length} 条摘要）` : '聊天超过摘要阈值后自动生成；原始记录不会删除'}</div>
           </section>

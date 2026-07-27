@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { Check, Copy } from 'lucide-react';
+import CollapsibleCard from './common/CollapsibleCard';
 
 export function CopyButton({ text, label = '复制' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
@@ -75,6 +76,7 @@ export function OutputCard({
   streaming,
   accent = 'accent',
   badge,
+  defaultCollapsed = true,
 }: {
   title: string;
   icon: React.ReactNode;
@@ -82,26 +84,30 @@ export function OutputCard({
   streaming?: boolean;
   accent?: Accent;
   badge?: string;
+  defaultCollapsed?: boolean;
 }) {
   const hasContent = content && content.length > 0;
 
   return (
-    <div
-      className={`glass-card p-4 space-y-2.5 animate-slide-up ${ACCENT_BORDER[accent]} relative overflow-hidden`}
-    >
-      <div className={`absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r ${ACCENT_BAR[accent]}`} />
-      <div className="flex items-center justify-between pt-0.5">
-        <div className="flex items-center gap-2 min-w-0">
+    <CollapsibleCard
+      defaultCollapsed={streaming ? false : defaultCollapsed}
+      className={`glass-card p-4 animate-slide-up ${ACCENT_BORDER[accent]} relative overflow-hidden`}
+      titleClassName="pt-0.5"
+      contentClassName="pt-2.5"
+      title={
+        <span className="flex min-w-0 items-center gap-2">
           <span className={ACCENT_TEXT[accent]}>{icon}</span>
-          <span className="text-sm font-bold text-ink-100 truncate">{title}</span>
+          <span className="truncate text-sm font-bold text-ink-100">{title}</span>
           {badge && (
             <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-ink-700/60 text-ink-400 font-semibold">
               {badge}
             </span>
           )}
-        </div>
-        {hasContent && !streaming && <CopyButton text={content} />}
-      </div>
+        </span>
+      }
+      headerActions={hasContent && !streaming ? <CopyButton text={content} /> : undefined}
+    >
+      <div className={`absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r ${ACCENT_BAR[accent]}`} />
       {streaming && !hasContent ? (
         <div className="space-y-2">
           <div className="skeleton-line w-full" />
@@ -114,7 +120,7 @@ export function OutputCard({
           {streaming && <span className="inline-block w-1.5 h-4 bg-accent-500 ml-0.5 animate-pulse" />}
         </div>
       )}
-    </div>
+    </CollapsibleCard>
   );
 }
 

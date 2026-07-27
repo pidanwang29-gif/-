@@ -9,7 +9,7 @@ const FIELDS = [
   { key: 'duration', label: '2. 在一起时间', placeholder: '例如：2年半' },
   { key: 'breakupReason', label: '3. 分手核心原因', placeholder: '例如：性格不合、父母反对' },
   { key: 'fightTrigger', label: '4. 吵架导火索与频次', placeholder: '例如：回消息慢、家务、前任问题...' },
-  { key: 'whoBrokeUp', label: '5. 谁主动提的分手', placeholder: '例如：男方提的' },
+  { key: 'whoBrokeUp', label: '5. 谁主动提的分手', placeholder: '例如：客户提出、前任提出' },
   { key: 'breakupDays', label: '6. 分手天数/时间', placeholder: '例如：分手12天' },
   { key: 'actions', label: '7. 已做的挽回动作', placeholder: '例如：送礼物、写长文、微信轰炸' },
 ] as const;

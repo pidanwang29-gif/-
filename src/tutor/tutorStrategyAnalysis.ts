@@ -8,17 +8,31 @@ export function mapTacticalPlanToCurrentTutorStrategy(
   const now = plan.updatedAt;
   const next = migrateCurrentTutorStrategy({
     currentStage: plan.strategyReport.currentPhase,
-    currentGoal: plan.executionPlan.strategicGoal,
+    currentGoal: plan.strategyReport.stageGoal || plan.executionPlan.strategicGoal,
     coreStrategy: plan.strategyReport.selectedStrategy,
+    allowedBehaviors: plan.strategyReport.allowedActions,
+    stageAdvanceConditions: plan.executionPlan.exitConditions,
     currentRisks: plan.strategyReport.risks,
     forbiddenBehaviors: plan.strategyReport.forbiddenActions,
     communicationPrinciples: plan.communicationGuide.communicationPrinciples,
-    currentActionPlan: plan.executionPlan.dayPlan.map((day) => ({
-      objective: day.objective,
-      action: day.action,
-      timing: day.day,
-      status: '待条件触发',
-    })),
+    currentActionPlan: plan.executionPlan.dayPlan.flatMap((day) => {
+      const clientActions = day.clientActions.length ? day.clientActions : (day.action ? [day.action] : []);
+      const tutorActions = day.tutorActions;
+      return [
+        ...clientActions.map((action) => ({
+          objective: day.objective,
+          action: `客户：${action}`,
+          timing: day.day,
+          status: '待条件触发',
+        })),
+        ...tutorActions.map((action) => ({
+          objective: day.objective,
+          action: `导师：${action}`,
+          timing: day.day,
+          status: '待条件触发',
+        })),
+      ];
+    }),
     proxyDecisionRules: {
       canContact: plan.strategyReport.selectedStrategy === '严格断联' ? false : null,
       pressureLevel: plan.strategyReport.currentPhase.includes('降压') ? '低压' : '',

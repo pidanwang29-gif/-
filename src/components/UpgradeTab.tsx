@@ -187,6 +187,7 @@ export default function UpgradeTab({ ctx, fullLifecycleRunning }: Props) {
             content={state.upgradeOutputs.valueScript}
             streaming={streaming.valueScript}
             accent="gold"
+            defaultCollapsed={false}
           />
         )}
 
@@ -198,6 +199,7 @@ export default function UpgradeTab({ ctx, fullLifecycleRunning }: Props) {
             streaming={streaming.crisisScript}
             accent="red"
             badge={rules.counterSales ? '反反水模式' : '可直接复制'}
+            defaultCollapsed={false}
           />
         )}
       </div>

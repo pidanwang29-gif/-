@@ -35,8 +35,35 @@ export const CASE_FIELD_LABELS: Record<keyof CaseData, string> = {
 };
 
 const VAGUE_ANSWER_PATTERN = /不知道|不清楚|不确定|说不清|说不上来|没印象|不记得|忘了|各种原因|很多原因/;
-const EXPLICIT_TIME_PATTERN = /(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百半]+)\s*(?:年|个?月|周|星期|天)/;
+const EXPLICIT_TIME_PATTERN = /(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百半]+)\s*(?:年|个?(?:多|半)?月|周|星期|天)/;
 const CONTACT_STATUSES: ContactStatus[] = ['normal', 'wechat_blocked', 'wechat_deleted', 'phone_blocked'];
+export const WHO_BROKE_UP_STANDARD_VALUES = ['客户提出', '前任提出', '双方共同决定'] as const;
+
+const AMBIGUOUS_WHO_BROKE_UP_PATTERN = /不知道|不清楚|不确定|说不清|说不上来|没印象|不记得|记不清|忘了|好像|可能|大概|似乎/;
+const LEGACY_GENDER_WHO_BROKE_UP_PATTERN = /^(?:男方|女方)(?:提的|提出|提出的分手|主动提出|主动提的)$/;
+
+export function normalizeWhoBrokeUp(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const original = value.trim();
+  if (!original) return null;
+  const compact = original.replace(/[\s，。！？、；：,.!?;:]/g, '');
+  if (AMBIGUOUS_WHO_BROKE_UP_PATTERN.test(compact)) return null;
+  if (WHO_BROKE_UP_STANDARD_VALUES.includes(compact as (typeof WHO_BROKE_UP_STANDARD_VALUES)[number])) {
+    return compact;
+  }
+  if (
+    /和平分手|双方(?:共同)?(?:商量|协商|决定)|两个人(?:商量|协商|共同决定)|我们(?:两个|俩)?(?:商量|协商).*(?:分开|分手)|一起决定(?:分开|分手)/.test(compact)
+  ) return '双方共同决定';
+  if (/(?:我|本人|自己|客户|咨询者)(?:这边)?(?:主动)?(?:提的|提出|提出的分手|提了分手)/.test(compact)) {
+    return '客户提出';
+  }
+  if (/(?:他|她|对方|前任)(?:那边)?(?:主动)?(?:提的|提出|提出的分手|提了分手)/.test(compact)) {
+    return '前任提出';
+  }
+  // 旧值无法脱离客户性别确定相对视角，保留原文而不错误换算。
+  if (LEGACY_GENDER_WHO_BROKE_UP_PATTERN.test(compact)) return original;
+  return null;
+}
 
 function parseChineseAge(value: string): number | null {
   const digits: Record<string, number> = {
@@ -94,8 +121,7 @@ export function isValidEightQuestionCandidate(
         && !VAGUE_ANSWER_PATTERN.test(normalized)
         && /吵|争执|冲突|冷战|回消息|回复|查手机|家务|花钱|经济|父母|前任|异性|控制|喝酒|游戏|工作|约会|失信|隐瞒|沟通/.test(normalized);
     case 'whoBrokeUp':
-      return !VAGUE_ANSWER_PATTERN.test(normalized)
-        && /我|本人|自己|男方|女方|他|她|对方|前任|双方|共同|两个人/.test(normalized);
+      return normalizeWhoBrokeUp(normalized) !== null;
     case 'breakupDays':
       return EXPLICIT_TIME_PATTERN.test(normalized)
         || /刚刚?分手|今天|昨天|前天|上周|上个月|去年/.test(normalized);
@@ -108,11 +134,49 @@ export function isValidEightQuestionCandidate(
   }
 }
 
-export function getCurrentQuestionField(
+function normalizeCandidateFragment(value: string): string {
+  return value.replace(/[\s，。！？、；：,.!?;:]/g, '').toLowerCase();
+}
+
+export function mergeAiEightQuestionCandidateValue(
+  field: keyof CaseData,
+  currentValue: string | undefined,
+  incomingValue: string
+): string {
+  const incoming = incomingValue.trim();
+  const current = currentValue?.trim() ?? '';
+  if (!current || field !== 'age') return incoming;
+
+  const normalizedCurrent = normalizeCandidateFragment(current);
+  const normalizedIncoming = normalizeCandidateFragment(incoming);
+  if (!normalizedIncoming || normalizedCurrent === normalizedIncoming) return current;
+  if (normalizedIncoming.includes(normalizedCurrent)) return incoming;
+  if (normalizedCurrent.includes(normalizedIncoming)) return current;
+  if (isValidEightQuestionCandidate(field, incoming)) return incoming;
+  if (isValidEightQuestionCandidate(field, current)) return current;
+  return `${current}，${incoming}`;
+}
+
+export function getNextConversationQuestionField(
+  state: EightQuestionState
+): keyof CaseData | null {
+  return CASE_FIELD_KEYS.find((field) => {
+    if (state.fields[field] === 'confirmed') return false;
+    const candidate = state.candidates[field];
+    if (!candidate) return true;
+    if (candidate.clarity === 'ambiguous') return true;
+    return !isValidEightQuestionCandidate(field, candidate.value);
+  }) ?? null;
+}
+
+export function getNextUnconfirmedField(
   fields: EightQuestionState['fields']
 ): keyof CaseData | null {
   return CASE_FIELD_KEYS.find((key) => fields[key] !== 'confirmed') ?? null;
 }
+
+export const getCurrentConversationQuestionField = getNextConversationQuestionField;
+export const getCurrentQuestionField = getNextUnconfirmedField;
 
 export function getNextQuestionField(
   fields: EightQuestionState['fields'],
@@ -137,38 +201,42 @@ export function applyAiEightQuestionConversationProgress(
   conversationProgress: EightQuestionConversationProgressState;
 } {
   const eightQuestionState = applyAiEightQuestionCandidates(current, suggestions, updatedAt);
-  if (answeredField === null || current.currentQuestionField !== answeredField || current.fields[answeredField] === 'confirmed') {
-    return {
-      eightQuestionState: { ...eightQuestionState, currentQuestionField: current.currentQuestionField },
-      conversationProgress: progress,
-    };
-  }
-
-  const suggestedValue = suggestions[answeredField];
-  if (suggestedValue === undefined || suggestedValue === null || String(suggestedValue).trim() === '') {
-    return {
-      eightQuestionState: { ...eightQuestionState, currentQuestionField: current.currentQuestionField },
-      conversationProgress: progress,
-    };
-  }
-  if (!isValidEightQuestionCandidate(answeredField, suggestedValue)) {
-    return {
-      eightQuestionState: { ...eightQuestionState, currentQuestionField: current.currentQuestionField },
-      conversationProgress: progress,
-    };
-  }
-
-  const suggestedNextQuestionField = getNextQuestionField(eightQuestionState.fields, answeredField);
+  const conversationProgress = calculateAiEightQuestionConversationProgress(
+    current,
+    eightQuestionState,
+    progress,
+    answeredField,
+    updatedAt
+  );
   return {
-    eightQuestionState: {
-      ...eightQuestionState,
-      currentQuestionField: suggestedNextQuestionField,
-    },
-    conversationProgress: {
-      answeredPendingField: answeredField,
-      suggestedNextQuestionField,
-      updatedAt,
-    },
+    eightQuestionState: alignEightQuestionConversationPosition(eightQuestionState, conversationProgress),
+    conversationProgress,
+  };
+}
+
+export function calculateAiEightQuestionConversationProgress(
+  current: EightQuestionState,
+  eightQuestionState: EightQuestionState,
+  progress: EightQuestionConversationProgressState,
+  answeredField: keyof CaseData | null,
+  updatedAt = Date.now()
+): EightQuestionConversationProgressState {
+  const candidate = answeredField ? eightQuestionState.candidates[answeredField] : undefined;
+  const answeredPendingField = answeredField
+    && current.fields[answeredField] !== 'confirmed'
+    && candidate?.clarity === 'clear'
+    && isValidEightQuestionCandidate(answeredField, candidate.value)
+    ? answeredField
+    : progress.answeredPendingField;
+  const suggestedNextQuestionField = getNextConversationQuestionField(eightQuestionState);
+  if (
+    answeredPendingField === progress.answeredPendingField
+    && suggestedNextQuestionField === progress.suggestedNextQuestionField
+  ) return progress;
+  return {
+    answeredPendingField,
+    suggestedNextQuestionField,
+    updatedAt,
   };
 }
 
@@ -209,27 +277,52 @@ export function migrateEightQuestionConversationProgress(
 export function applyAiEightQuestionCandidates(
   current: EightQuestionState,
   suggestions: Partial<CaseData>,
-  createdAt = Date.now()
+  createdAt = Date.now(),
+  updates: Array<{
+    field: keyof CaseData;
+    clarity: 'clear' | 'ambiguous';
+    source: 'current_messages' | 'history_backfill';
+    evidenceMessageIds: string[];
+  }> = []
 ): EightQuestionState {
   const fields = { ...current.fields };
   const candidates = { ...current.candidates };
+  const updateMetadata = new Map(updates.map((update) => [update.field, update]));
 
   for (const field of CASE_FIELD_KEYS) {
     const value = suggestions[field];
     if (value === undefined || value === null || String(value).trim() === '') continue;
     if (fields[field] === 'confirmed') continue;
+    const incomingValue = field === 'whoBrokeUp'
+      ? normalizeWhoBrokeUp(String(value)) ?? String(value)
+      : String(value);
+    const mergedValue = mergeAiEightQuestionCandidateValue(
+      field,
+      candidates[field]?.value,
+      incomingValue
+    );
     fields[field] = 'candidate';
+    const metadata = updateMetadata.get(field);
     candidates[field] = {
       field,
-      value: String(value).trim(),
+      value: mergedValue,
       source: 'AI',
+      clarity: metadata?.clarity
+        ?? (isValidEightQuestionCandidate(field, mergedValue) ? 'clear' : 'ambiguous'),
+      extractionSource: metadata?.source ?? 'current_messages',
+      evidenceMessageIds: metadata?.evidenceMessageIds ?? [],
       createdAt,
     };
   }
 
   return {
     fields,
-    currentQuestionField: getCurrentQuestionField(fields),
+    currentQuestionField: getNextConversationQuestionField({
+      fields,
+      currentQuestionField: current.currentQuestionField,
+      candidates,
+      confirmations: current.confirmations,
+    }),
     candidates,
     confirmations: current.confirmations,
   };
@@ -242,7 +335,10 @@ export function updateAiEightQuestionCandidate(
   updatedAt = Date.now()
 ): EightQuestionState {
   const candidate = current.candidates[field];
-  const normalized = value.trim();
+  const trimmed = value.trim();
+  const normalized = field === 'whoBrokeUp'
+    ? normalizeWhoBrokeUp(trimmed) ?? trimmed
+    : trimmed;
   if (
     current.fields[field] === 'confirmed'
     || !candidate
@@ -250,18 +346,27 @@ export function updateAiEightQuestionCandidate(
     || !normalized
   ) return current;
 
+  const fields = { ...current.fields, [field]: 'candidate' as const };
+  const candidates = {
+    ...current.candidates,
+    [field]: {
+      ...candidate,
+      field,
+      value: normalized,
+      source: 'AI' as const,
+      clarity: isValidEightQuestionCandidate(field, normalized) ? 'clear' as const : 'ambiguous' as const,
+      createdAt: updatedAt,
+    },
+  };
   return {
     ...current,
-    fields: { ...current.fields, [field]: 'candidate' },
-    candidates: {
-      ...current.candidates,
-      [field]: {
-        field,
-        value: normalized,
-        source: 'AI',
-        createdAt: updatedAt,
-      },
-    },
+    fields,
+    candidates,
+    currentQuestionField: getNextConversationQuestionField({
+      ...current,
+      fields,
+      candidates,
+    }),
   };
 }
 
@@ -286,6 +391,7 @@ export function applyManualEightQuestionConfirmation(
   confirmedAt = Date.now()
 ): EightQuestionState {
   const fields = { ...current.fields };
+  const candidates = { ...current.candidates };
   const confirmations = { ...current.confirmations };
 
   for (const field of CASE_FIELD_KEYS) {
@@ -298,6 +404,7 @@ export function applyManualEightQuestionConfirmation(
       continue;
     }
     fields[field] = 'confirmed';
+    delete candidates[field];
     confirmations[field] = {
       field,
       value: normalized,
@@ -311,7 +418,12 @@ export function applyManualEightQuestionConfirmation(
   return {
     ...current,
     fields,
-    currentQuestionField: getCurrentQuestionField(fields),
+    currentQuestionField: getNextConversationQuestionField({
+      ...current,
+      fields,
+      candidates,
+    }),
+    candidates,
     confirmations,
   };
 }
@@ -329,6 +441,8 @@ export function confirmEightQuestionCandidate(
   if (field === 'contactStatus' && !['normal', 'wechat_blocked', 'wechat_deleted', 'phone_blocked'].includes(candidate.value)) return null;
 
   const fields = { ...current.fields, [field]: 'confirmed' as const };
+  const candidates = { ...current.candidates };
+  delete candidates[field];
   const confirmations = {
     ...current.confirmations,
     [field]: {
@@ -347,7 +461,12 @@ export function confirmEightQuestionCandidate(
     eightQuestionState: {
       ...current,
       fields,
-      currentQuestionField: getCurrentQuestionField(fields),
+      currentQuestionField: getNextConversationQuestionField({
+        ...current,
+        fields,
+        candidates,
+      }),
+      candidates,
       confirmations,
     },
     caseData: nextCaseData,
@@ -394,13 +513,26 @@ export function migrateEightQuestionState(
 
   if (sourceState?.candidates && typeof sourceState.candidates === 'object') {
     for (const field of CASE_FIELD_KEYS) {
+      if (fields[field] === 'confirmed') continue;
       const candidate = sourceState.candidates[field];
       if (!candidate || typeof candidate !== 'object') continue;
       if (candidate.field !== field || candidate.source !== 'AI' || typeof candidate.value !== 'string' || !candidate.value.trim()) continue;
+      const migratedValue = field === 'whoBrokeUp'
+        ? normalizeWhoBrokeUp(candidate.value) ?? candidate.value.trim()
+        : candidate.value.trim();
       candidates[field] = {
         field,
-        value: candidate.value.trim(),
+        value: migratedValue,
         source: 'AI',
+        clarity: candidate.clarity === 'ambiguous'
+          ? 'ambiguous'
+          : isValidEightQuestionCandidate(field, migratedValue) ? 'clear' : 'ambiguous',
+        extractionSource: candidate.extractionSource === 'history_backfill'
+          ? 'history_backfill'
+          : 'current_messages',
+        evidenceMessageIds: Array.isArray(candidate.evidenceMessageIds)
+          ? candidate.evidenceMessageIds.filter((id): id is string => typeof id === 'string')
+          : [],
         createdAt: typeof candidate.createdAt === 'number' ? candidate.createdAt : 0,
       };
     }
@@ -430,7 +562,12 @@ export function migrateEightQuestionState(
 
   return {
     fields,
-    currentQuestionField: getCurrentQuestionField(fields),
+    currentQuestionField: getNextConversationQuestionField({
+      fields,
+      currentQuestionField: null,
+      candidates,
+      confirmations,
+    }),
     candidates,
     confirmations,
   };
@@ -440,12 +577,13 @@ export function migrateCaseData(
   caseData?: Partial<CaseData>,
   legacy?: Partial<WeChatInputs>
 ): CaseData {
+  const storedWhoBrokeUp = caseData?.whoBrokeUp ?? legacy?.whoBrokeUp ?? '';
   return {
     age: caseData?.age ?? legacy?.age ?? '',
     duration: caseData?.duration ?? legacy?.duration ?? '',
     breakupReason: caseData?.breakupReason ?? legacy?.breakupReason ?? '',
     fightTrigger: caseData?.fightTrigger ?? legacy?.fightTrigger ?? '',
-    whoBrokeUp: caseData?.whoBrokeUp ?? legacy?.whoBrokeUp ?? '',
+    whoBrokeUp: normalizeWhoBrokeUp(storedWhoBrokeUp) ?? storedWhoBrokeUp,
     breakupDays: caseData?.breakupDays ?? legacy?.breakupDays ?? '',
     actions: caseData?.actions ?? legacy?.actions ?? '',
     contactStatus: (caseData?.contactStatus ?? legacy?.contactStatus ?? 'normal') as ContactStatus,

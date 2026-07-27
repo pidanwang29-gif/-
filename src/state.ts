@@ -5,6 +5,7 @@ import {
   WeChatInputs,
   PhoneInputs,
   PhoneOutputs,
+  PhoneInformationCollectionAnalysis,
   TutorInputs,
   TutorOutputs,
   TutorChat,
@@ -23,7 +24,7 @@ import {
   DEFAULT_EIGHT_QUESTION_STATE,
   DEFAULT_WECHAT_CONSULTATION_ENTRY_STATE,
   DEFAULT_WECHAT_FLOW_STAGE,
-  AnalysisResult,
+  DEFAULT_PHONE_INFORMATION_COLLECTION_ANALYSIS,
   CustomerIntelligence,
   CurrentTutorStrategy,
   TutorDecision,
@@ -34,7 +35,6 @@ import {
 } from './types';
 import {
   alignEightQuestionConversationPosition,
-  applyAiEightQuestionConversationProgress,
   applyManualEightQuestionConfirmation,
   CASE_FIELD_KEYS,
   confirmEightQuestionCandidate,
@@ -46,8 +46,8 @@ import {
   updateAiEightQuestionCandidate,
 } from './case/CaseData';
 import {
-  calculateWechatFlowStage,
-  confirmWechatConsultationEntry,
+  advanceWechatFlowState,
+  migrateWechatFormalSummaryState,
   migrateWechatConsultationEntryState,
   migrateWechatFlowStage,
 } from './case/WechatFlow';
@@ -64,6 +64,10 @@ import {
   TUTOR_STRATEGY_VALIDITY_MS,
 } from './tutor/CurrentTutorStrategy';
 import { migrateTutorDecision, migrateTutorEventHistory, migrateTutorEventRecords } from './tutor/TutorDecision';
+import {
+  applyWechatTurnDecisionResult,
+  WechatTurnDecisionResultInput,
+} from './case/WechatTurnDecisionResult';
 
 const STORAGE_KEY = 'loveengine_state_v1';
 
@@ -83,6 +87,29 @@ function migrateCaseState(value?: Partial<CaseState>): CaseState {
   };
 }
 
+function migratePhoneInformationCollectionAnalysis(value: unknown): PhoneInformationCollectionAnalysis {
+  const fallback = DEFAULT_PHONE_INFORMATION_COLLECTION_ANALYSIS;
+  if (!value || typeof value !== 'object') return { ...fallback, factUpdates: [] };
+  const source = value as Partial<PhoneInformationCollectionAnalysis>;
+  return {
+    newInformationSummary: typeof source.newInformationSummary === 'string' ? source.newInformationSummary : '',
+    userPainPoints: typeof source.userPainPoints === 'string' ? source.userPainPoints : '',
+    coreProblem: typeof source.coreProblem === 'string' ? source.coreProblem : '',
+    relationshipAnalysis: typeof source.relationshipAnalysis === 'string' ? source.relationshipAnalysis : '',
+    psychologicalState: typeof source.psychologicalState === 'string' ? source.psychologicalState : '',
+    exRelationshipRisk: typeof source.exRelationshipRisk === 'string' ? source.exRelationshipRisk : '',
+    nextStageDirection: typeof source.nextStageDirection === 'string' ? source.nextStageDirection : '',
+    followUpStrategy: typeof source.followUpStrategy === 'string' ? source.followUpStrategy : '',
+    conversionAdvice: typeof source.conversionAdvice === 'string' ? source.conversionAdvice : '',
+    pricingDirection: typeof source.pricingDirection === 'string' ? source.pricingDirection : '',
+    objectionHandlingDirection: typeof source.objectionHandlingDirection === 'string' ? source.objectionHandlingDirection : '',
+    factUpdates: Array.isArray(source.factUpdates)
+      ? source.factUpdates.filter((update) => update && typeof update === 'object' && typeof update.field === 'string' && typeof update.value === 'string' && typeof update.evidence === 'string')
+      : [],
+    generatedAt: typeof source.generatedAt === 'number' ? source.generatedAt : null,
+  };
+}
+
 function migrateDecisionState(value?: Partial<DecisionState>): DecisionState {
   return {
     ...DEFAULT_DECISION_STATE,
@@ -93,23 +120,24 @@ function migrateDecisionState(value?: Partial<DecisionState>): DecisionState {
   };
 }
 
-function migrateCaseWorkspace(value?: Partial<CaseWorkspace>): CaseWorkspace {
+function migrateCaseWorkspace(value?: Partial<CaseWorkspace>, storedStage?: unknown): CaseWorkspace {
   const execution = value?.conversationExecutionState;
-  const turnDecisionShadowRecords = Array.isArray(value?.turnDecisionShadowRecords)
-    ? value.turnDecisionShadowRecords.filter((record) => (
-        record
-        && typeof record.id === 'string'
-        && typeof record.createdAt === 'number'
-        && typeof record.chatFingerprint === 'string'
-        && record.turnDecision
-        && typeof record.turnDecision === 'object'
-      )).slice(-30)
-    : [];
+  const legacyValue = value as (Partial<CaseWorkspace> & { turnDecisionShadowRecords?: unknown }) | undefined;
+  const { turnDecisionShadowRecords: _ignoredShadowRecords, ...compatibleValue } = legacyValue ?? {};
+  void _ignoredShadowRecords;
   return {
     ...DEFAULT_CASE_WORKSPACE,
-    ...value,
+    ...compatibleValue,
     chatMessages: Array.isArray(value?.chatMessages) ? value.chatMessages : [],
-    turnDecisionShadowRecords,
+    lastTurnDecision: value?.lastTurnDecision && typeof value.lastTurnDecision === 'object'
+      ? value.lastTurnDecision
+      : null,
+    formalSummaryState: migrateWechatFormalSummaryState(value?.formalSummaryState, storedStage),
+    wechatAiValidationResult: value?.wechatAiValidationResult
+      && typeof value.wechatAiValidationResult === 'object'
+      && typeof value.wechatAiValidationResult.accepted === 'boolean'
+      ? value.wechatAiValidationResult
+      : null,
     conversationExecutionState: {
       ...DEFAULT_CASE_WORKSPACE.conversationExecutionState,
       ...execution,
@@ -219,7 +247,7 @@ function loadState(): AppState {
       migrateEightQuestionState(parsed.eightQuestionState, caseData, caseFieldSources, parsed.caseFieldSources),
       eightQuestionConversationProgress
     );
-    const caseWorkspace = migrateCaseWorkspace(parsed.caseWorkspace);
+    const caseWorkspace = migrateCaseWorkspace(parsed.caseWorkspace, parsed.wechatFlowStage);
     const wechatConsultationEntryState = migrateWechatConsultationEntryState(
       parsed.wechatConsultationEntryState,
       parsed.wechatFlowStage,
@@ -236,11 +264,17 @@ function loadState(): AppState {
       eightQuestionState,
       eightQuestionConversationProgress,
       wechatConsultationEntryState,
-      wechatFlowStage: migrateWechatFlowStage(parsed.wechatFlowStage, wechatConsultationEntryState, eightQuestionState, caseWorkspace.chatAnalysis),
+      wechatFlowStage: migrateWechatFlowStage(
+        parsed.wechatFlowStage,
+        wechatConsultationEntryState,
+        eightQuestionState,
+        caseWorkspace.formalSummaryState
+      ),
       caseWorkspace,
       wechatInputs: { ...DEFAULT_STATE.wechatInputs, ...parsed.wechatInputs },
       phoneInputs: { ...DEFAULT_STATE.phoneInputs, ...parsed.phoneInputs },
       phoneOutputs: { ...DEFAULT_STATE.phoneOutputs, ...parsed.phoneOutputs },
+      phoneInformationCollectionAnalysis: migratePhoneInformationCollectionAnalysis(parsed.phoneInformationCollectionAnalysis),
       tutorInputs: { ...DEFAULT_STATE.tutorInputs, ...parsed.tutorInputs },
       tutorOutputs: { emergencyScript: parsed.tutorOutputs?.emergencyScript ?? '' },
       tacticalPlan: parsed.tacticalPlan && typeof parsed.tacticalPlan === 'object' ? parsed.tacticalPlan : null,
@@ -313,17 +347,22 @@ export function useAppState() {
             s.eightQuestionConversationProgress
           )
         : s.eightQuestionState;
+      const flow = advanceWechatFlowState(
+        s.wechatFlowStage,
+        s.wechatConsultationEntryState,
+        eightQuestionState,
+        s.caseWorkspace.formalSummaryState
+      );
       return {
         ...s,
         caseData,
         caseFieldSources,
         eightQuestionState,
-        wechatFlowStage: calculateWechatFlowStage(
-          s.wechatFlowStage,
-          s.wechatConsultationEntryState,
-          eightQuestionState,
-          s.caseWorkspace.chatAnalysis
-        ),
+        wechatFlowStage: flow.wechatFlowStage,
+        caseWorkspace: {
+          ...s.caseWorkspace,
+          formalSummaryState: flow.formalSummaryState,
+        },
       };
     });
   }, []);
@@ -353,36 +392,24 @@ export function useAppState() {
   const setCaseWorkspace = useCallback((patch: Patch<CaseWorkspace>) => {
     setState((s) => {
       const caseWorkspace = applyPatch(s.caseWorkspace, patch);
+      const flow = caseWorkspace.chatMessages !== s.caseWorkspace.chatMessages
+        ? advanceWechatFlowState(
+            s.wechatFlowStage,
+            s.wechatConsultationEntryState,
+            s.eightQuestionState,
+            caseWorkspace.formalSummaryState
+          )
+        : {
+            wechatFlowStage: s.wechatFlowStage,
+            formalSummaryState: caseWorkspace.formalSummaryState,
+          };
       return {
         ...s,
-        caseWorkspace,
-        wechatFlowStage: calculateWechatFlowStage(
-          s.wechatFlowStage,
-          s.wechatConsultationEntryState,
-          s.eightQuestionState,
-          caseWorkspace.chatAnalysis
-        ),
-      };
-    });
-  }, []);
-
-  const confirmWechatConsultationDemand = useCallback((chatAnalysis: AnalysisResult) => {
-    setState((s) => {
-      if (s.wechatFlowStage !== 'CONSULTATION_ENTRY') return s;
-      const wechatConsultationEntryState = confirmWechatConsultationEntry(
-        s.wechatConsultationEntryState,
-        chatAnalysis
-      );
-      if (wechatConsultationEntryState === s.wechatConsultationEntryState) return s;
-      return {
-        ...s,
-        wechatConsultationEntryState,
-        wechatFlowStage: calculateWechatFlowStage(
-          s.wechatFlowStage,
-          wechatConsultationEntryState,
-          s.eightQuestionState,
-          chatAnalysis
-        ),
+        caseWorkspace: {
+          ...caseWorkspace,
+          formalSummaryState: flow.formalSummaryState,
+        },
+        wechatFlowStage: flow.wechatFlowStage,
       };
     });
   }, []);
@@ -393,43 +420,26 @@ export function useAppState() {
         applyPatch(s.eightQuestionState, patch),
         s.eightQuestionConversationProgress
       );
+      const flow = advanceWechatFlowState(
+        s.wechatFlowStage,
+        s.wechatConsultationEntryState,
+        eightQuestionState,
+        s.caseWorkspace.formalSummaryState
+      );
       return {
         ...s,
         eightQuestionState,
-        wechatFlowStage: calculateWechatFlowStage(
-          s.wechatFlowStage,
-          s.wechatConsultationEntryState,
-          eightQuestionState,
-          s.caseWorkspace.chatAnalysis
-        ),
+        wechatFlowStage: flow.wechatFlowStage,
+        caseWorkspace: {
+          ...s.caseWorkspace,
+          formalSummaryState: flow.formalSummaryState,
+        },
       };
     });
   }, []);
 
-  const applyWechatAiEightQuestionResult = useCallback((
-    suggestions: Partial<CaseData>,
-    answeredField: keyof CaseData | null
-  ) => {
-    setState((s) => {
-      if (s.wechatFlowStage !== 'QUESTION_COLLECTION') return s;
-      const result = applyAiEightQuestionConversationProgress(
-        s.eightQuestionState,
-        s.eightQuestionConversationProgress,
-        suggestions,
-        answeredField
-      );
-      return {
-        ...s,
-        eightQuestionState: result.eightQuestionState,
-        eightQuestionConversationProgress: result.conversationProgress,
-        wechatFlowStage: calculateWechatFlowStage(
-          s.wechatFlowStage,
-          s.wechatConsultationEntryState,
-          result.eightQuestionState,
-          s.caseWorkspace.chatAnalysis
-        ),
-      };
-    });
+  const applyWechatTurnDecisionAnalysis = useCallback((input: WechatTurnDecisionResultInput) => {
+    setState((s) => applyWechatTurnDecisionResult(s, input));
   }, []);
 
   const confirmAiEightQuestionCandidate = useCallback((field: keyof CaseData) => {
@@ -445,17 +455,22 @@ export function useAppState() {
         confirmed.eightQuestionState,
         s.eightQuestionConversationProgress
       );
+      const flow = advanceWechatFlowState(
+        s.wechatFlowStage,
+        s.wechatConsultationEntryState,
+        eightQuestionState,
+        s.caseWorkspace.formalSummaryState
+      );
       return {
         ...s,
         eightQuestionState,
         caseData: confirmed.caseData,
         caseFieldSources: confirmed.caseFieldSources,
-        wechatFlowStage: calculateWechatFlowStage(
-          s.wechatFlowStage,
-          s.wechatConsultationEntryState,
-          eightQuestionState,
-          s.caseWorkspace.chatAnalysis
-        ),
+        wechatFlowStage: flow.wechatFlowStage,
+        caseWorkspace: {
+          ...s.caseWorkspace,
+          formalSummaryState: flow.formalSummaryState,
+        },
       };
     });
   }, []);
@@ -472,16 +487,21 @@ export function useAppState() {
       const eightQuestionState = rejectAiEightQuestionCandidate(s.eightQuestionState, field);
       if (eightQuestionState === s.eightQuestionState) return s;
       const eightQuestionConversationProgress = { ...DEFAULT_EIGHT_QUESTION_CONVERSATION_PROGRESS };
+      const flow = advanceWechatFlowState(
+        s.wechatFlowStage,
+        s.wechatConsultationEntryState,
+        eightQuestionState,
+        s.caseWorkspace.formalSummaryState
+      );
       return {
         ...s,
         eightQuestionState,
         eightQuestionConversationProgress,
-        wechatFlowStage: calculateWechatFlowStage(
-          s.wechatFlowStage,
-          s.wechatConsultationEntryState,
-          eightQuestionState,
-          s.caseWorkspace.chatAnalysis
-        ),
+        wechatFlowStage: flow.wechatFlowStage,
+        caseWorkspace: {
+          ...s.caseWorkspace,
+          formalSummaryState: flow.formalSummaryState,
+        },
       };
     });
   }, []);
@@ -536,6 +556,10 @@ export function useAppState() {
     setState((s) => ({ ...s, phoneOutputs: applyPatch(s.phoneOutputs, patch) }));
   }, []);
 
+  const setPhoneInformationCollectionAnalysis = useCallback((phoneInformationCollectionAnalysis: PhoneInformationCollectionAnalysis) => {
+    setState((s) => ({ ...s, phoneInformationCollectionAnalysis }));
+  }, []);
+
   const setTutorInputs = useCallback((patch: Patch<TutorInputs>) => {
     setState((s) => ({ ...s, tutorInputs: applyPatch(s.tutorInputs, patch) }));
   }, []);
@@ -584,7 +608,7 @@ export function useAppState() {
       migrateEightQuestionState(next.eightQuestionState, caseData, caseFieldSources, next.caseFieldSources),
       eightQuestionConversationProgress
     );
-    const caseWorkspace = migrateCaseWorkspace(next.caseWorkspace);
+    const caseWorkspace = migrateCaseWorkspace(next.caseWorkspace, next.wechatFlowStage);
     const wechatConsultationEntryState = migrateWechatConsultationEntryState(
       next.wechatConsultationEntryState,
       next.wechatFlowStage,
@@ -601,11 +625,17 @@ export function useAppState() {
       eightQuestionState,
       eightQuestionConversationProgress,
       wechatConsultationEntryState,
-      wechatFlowStage: migrateWechatFlowStage(next.wechatFlowStage, wechatConsultationEntryState, eightQuestionState, caseWorkspace.chatAnalysis),
+      wechatFlowStage: migrateWechatFlowStage(
+        next.wechatFlowStage,
+        wechatConsultationEntryState,
+        eightQuestionState,
+        caseWorkspace.formalSummaryState
+      ),
       caseWorkspace,
       wechatInputs: { ...DEFAULT_STATE.wechatInputs, ...next.wechatInputs },
       phoneInputs: { ...DEFAULT_STATE.phoneInputs, ...next.phoneInputs },
       phoneOutputs: { ...DEFAULT_STATE.phoneOutputs, ...next.phoneOutputs },
+      phoneInformationCollectionAnalysis: migratePhoneInformationCollectionAnalysis(next.phoneInformationCollectionAnalysis),
       tutorInputs: { ...DEFAULT_STATE.tutorInputs, ...next.tutorInputs },
       tutorOutputs: { ...DEFAULT_STATE.tutorOutputs, ...next.tutorOutputs },
       tacticalPlan: next.tacticalPlan && typeof next.tacticalPlan === 'object' ? next.tacticalPlan : null,
@@ -628,9 +658,8 @@ export function useAppState() {
     setCustomerIntelligence,
     setActiveProfileId,
     setCaseWorkspace,
-    confirmWechatConsultationDemand,
     setEightQuestionState,
-    applyWechatAiEightQuestionResult,
+    applyWechatTurnDecisionAnalysis,
     confirmAiEightQuestionCandidate,
     editAiEightQuestionCandidate,
     discardAiEightQuestionCandidate,
@@ -638,6 +667,7 @@ export function useAppState() {
     clearEntireCase,
     setPhoneInputs,
     setPhoneOutputs,
+    setPhoneInformationCollectionAnalysis,
     setTutorInputs,
     setTutorOutputs,
     setTacticalPlan,

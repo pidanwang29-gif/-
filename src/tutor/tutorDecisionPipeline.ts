@@ -42,6 +42,9 @@ export interface DynamicDayPlan {
   allowedActions: string[];
   forbiddenActions: string[];
   nextStageTriggers: string[];
+  clientActions: string[];
+  tutorActions: string[];
+  observationIndicators: string[];
 }
 
 export interface DynamicSevenDayPlan {
@@ -98,6 +101,15 @@ const STRATEGY_PHASE_MAP: Record<StrategyOption['strategy'], StrategyPhase> = {
   见面推进: '见面推进阶段',
 };
 
+const RELATIONSHIP_STAGE_MAP: Record<StrategyOption['strategy'], RelationshipAssessment['currentRelationshipStage']> = {
+  严格断联: '冷静恢复期',
+  弱联系观察: '低互动观察期',
+  正常承接: '正常沟通期',
+  顺势推进: '主动回流期',
+  复合验证: '复合验证期',
+  见面推进: '关系修复期',
+};
+
 const ACTIVE_ADVANCE_TERMS = ['破冰', '主动联系', '主动发消息', '邀约', '主动见面', '见面推进', '复合推进', '试探复联', '联系前任'];
 
 function containsActiveAdvance(value: string): boolean {
@@ -106,6 +118,14 @@ function containsActiveAdvance(value: string): boolean {
 
 function buildFactsContext(state: AppState): string {
   const rules = evaluateRules(state);
+  const strategicCustomerIntelligence = {
+    ...state.customerIntelligence,
+    memories: state.customerIntelligence.memories
+      .filter((memory) => memory.source !== 'phoneAI')
+      .slice(-10),
+    sourceRecords: state.customerIntelligence.sourceRecords
+      .filter((record) => record.sourceModule !== 'phoneAI'),
+  };
   return `【最新事实优先级】
 最新明确事实 > 最近客户/前任原话 > 客户认知中的近期记录 > 历史输入 > 旧AI假设。
 必须区分事实、客户猜测、AI解释。最新事实与旧结论冲突时，进入重新评估，不得延续旧路线。
@@ -119,7 +139,7 @@ ${JSON.stringify(state.phoneInputs)}
 【第三阶段最新输入】
 ${JSON.stringify(state.tutorInputs)}
 【CustomerIntelligence（只读）】
-${JSON.stringify({ ...state.customerIntelligence, memories: state.customerIntelligence.memories.slice(-10) })}
+${JSON.stringify(strategicCustomerIntelligence)}
 【最近TutorChat（只读）】
 ${JSON.stringify(state.tutorChat.messages.slice(-50))}
 【当前战略（旧结论，只能作为待验证假设）】
@@ -173,6 +193,9 @@ function parsePlan(parsed: Record<string, unknown>, currentPhase: StrategyPhase)
         allowedActions: strings(item.allowedActions),
         forbiddenActions: strings(item.forbiddenActions),
         nextStageTriggers: strings(item.nextStageTriggers),
+        clientActions: strings(item.clientActions),
+        tutorActions: strings(item.tutorActions),
+        observationIndicators: strings(item.observationIndicators),
       }];
     }),
   };
@@ -196,12 +219,59 @@ function enforcePlanConsistency(decision: StrategyDecision, plan: DynamicSevenDa
       nextStageTriggers: day.nextStageTriggers.filter((trigger) => !containsActiveAdvance(trigger)).concat(
         '前任主动联系或关系状态出现重大变化时，暂停当前计划并重新评估',
       ),
+      clientActions: day.clientActions.filter((action) => !containsActiveAdvance(action)).concat(
+        day.clientActions.some((action) => !containsActiveAdvance(action)) ? [] : ['完成情绪稳定和生活恢复任务，不主动联系前任'],
+      ),
+      tutorActions: day.tutorActions,
+      observationIndicators: day.observationIndicators,
     })),
   };
 }
 
+function parseRecoveryRoadmap(value: unknown): TacticalPlan['strategyReport']['recoveryRoadmap'] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+    const stage = item as Record<string, unknown>;
+    const name = text(stage.name);
+    if (!name) return [];
+    return [{
+      name,
+      goal: text(stage.goal),
+      entryConditions: strings(stage.entryConditions),
+      exitConditions: strings(stage.exitConditions),
+    }];
+  });
+}
+
+function parseProgressIndicators(value: unknown): TacticalPlan['executionPlan']['progressIndicators'] {
+  const indicators = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+  return {
+    positive: strings(indicators.positive),
+    negative: strings(indicators.negative),
+  };
+}
+
+const TACTICAL_PLAN_SYSTEM_BRIEF = `
+【战略负责人补充指令】
+你是一名专业情感挽回导师团队的战略负责人。你的职责不是提供泛泛心理建议，也不是生成单轮聊天回复、事件判断或安慰内容；你要制定一条能把关系从当前阶段推进到下一阶段的可执行挽回路线。
+
+你的战略必须明确回答：现在在哪里、为什么在这里、下一步往哪里走、客户和导师分别怎么走、满足什么条件才进入下一阶段。
+
+请用下列字段扩展并优先遵循 TacticalPlan JSON 结构：
+strategyReport.currentRelationshipStage：当前关系阶段的业务名称；
+strategyReport.stageReason：客户事实与互动机制如何导致当前阶段；
+strategyReport.stageGoal：当前阶段唯一推进目标；
+strategyReport.recoveryRoadmap：至少三段动态路线，每段都必须包含 name、goal、entryConditions、exitConditions。路线必须基于本案动态生成，不得套用固定模板。
+executionPlan.progressIndicators：{ positive: [], negative: [] }，分别列出可观察的有效信号和需要暂停/复评的负向信号。
+executionPlan.dayPlan 每一天除既有字段外，必须包含 clientActions、tutorActions、observationIndicators 三个数组。客户动作和导师动作必须分开；主动动作不等于主动联系前任。禁止把“等待”作为某天唯一动作。
+
+selectedStrategy 和 strategyReason 必须说明为什么现在采用这个策略、为什么不能过早推进。entryConditions 是本阶段可执行的基础，exitConditions 必须是进入下一阶段的可观察条件，不得写成空泛提醒。任何直接聊天措辞、单轮消息处理和突发事件处置均不属于本 AI 的工作。`;
+
 export async function generateTutorDecisionPipeline(state: AppState, signal?: AbortSignal, reevaluation?: StrategyReevaluationRequest): Promise<TutorDecisionPipelineResult> {
-  const facts = buildFactsContext(state);
+  const facts = `${buildFactsContext(state)}\n\n${TACTICAL_PLAN_SYSTEM_BRIEF}`;
   const raw = await generateRaw(`你是第三阶段唯一战术决策AI。你必须在一次请求中完成关系评估、战略选择、七天执行窗口和沟通边界。之后所有展示模块都只能读取你的结果，不能再次制定战略。
 
 决策铁律：
@@ -239,14 +309,17 @@ export async function generateTutorDecisionPipeline(state: AppState, signal?: Ab
       return {
         day: day.day,
         goal: day.objective,
-        allowedActions: text(day.action) ? [text(day.action)] : [],
+        allowedActions: strings(day.clientActions).length ? strings(day.clientActions) : (text(day.action) ? [text(day.action)] : []),
         forbiddenActions: day.restrictions,
         nextStageTriggers: execution.exitConditions,
+        clientActions: day.clientActions,
+        tutorActions: day.tutorActions,
+        observationIndicators: day.observationIndicators,
       };
     }),
   }, strategyDecision.currentPhase);
   dynamicSevenDayPlan = enforcePlanConsistency(strategyDecision, dynamicSevenDayPlan);
-  const allowedActions = Array.from(new Set(dynamicSevenDayPlan.dayPlan.flatMap((day) => day.allowedActions).filter(Boolean)));
+  const allowedActions = Array.from(new Set(dynamicSevenDayPlan.dayPlan.flatMap((day) => day.clientActions.length ? day.clientActions : day.allowedActions).filter(Boolean)));
   const forbiddenActions = Array.from(new Set(dynamicSevenDayPlan.dayPlan.flatMap((day) => day.forbiddenActions).filter(Boolean)));
   const updatedAt = Date.now();
   const tacticalPlan: TacticalPlan = {
@@ -254,6 +327,9 @@ export async function generateTutorDecisionPipeline(state: AppState, signal?: Ab
       relationshipAssessment: text(report.relationshipAssessment),
       currentSituation: text(report.currentSituation),
       currentPhase: strategyDecision.currentPhase,
+      currentRelationshipStage: text(report.currentRelationshipStage) || strategyDecision.currentPhase,
+      stageReason: text(report.stageReason) || strategyDecision.whySelected,
+      stageGoal: text(report.stageGoal) || dynamicSevenDayPlan.phaseGoal,
       coreProblem: text(report.coreProblem),
       selectedStrategy: strategyDecision.selectedStrategy,
       strategyReason: strategyDecision.whySelected,
@@ -263,16 +339,29 @@ export async function generateTutorDecisionPipeline(state: AppState, signal?: Ab
       risks: strategyDecision.strategyRisks,
       forbiddenActions,
       allowedActions,
+      recoveryRoadmap: parseRecoveryRoadmap(report.recoveryRoadmap),
     },
     executionPlan: {
       phaseWindow: dynamicSevenDayPlan.phaseWindow,
       strategicGoal: dynamicSevenDayPlan.phaseGoal || strategyDecision.whySelected,
       dayPlan: dynamicSevenDayPlan.dayPlan.map((day, index) => {
         const original = rawDays[index] && typeof rawDays[index] === 'object' ? rawDays[index] as Record<string, unknown> : {};
-        return { day: day.day, objective: day.goal, action: day.allowedActions.join('；'), restrictions: day.forbiddenActions, expectedOutcome: text(original.expectedOutcome) };
+        const clientActions = day.clientActions.length ? day.clientActions : day.allowedActions;
+        const tutorActions = day.tutorActions;
+        return {
+          day: day.day,
+          objective: day.goal,
+          action: [...clientActions.map((action) => `客户：${action}`), ...tutorActions.map((action) => `导师：${action}`)].join('；'),
+          restrictions: day.forbiddenActions,
+          expectedOutcome: text(original.expectedOutcome),
+          clientActions,
+          tutorActions,
+          observationIndicators: day.observationIndicators,
+        };
       }),
       entryConditions: dynamicSevenDayPlan.entryConditions,
       exitConditions: dynamicSevenDayPlan.exitConditions,
+      progressIndicators: parseProgressIndicators(execution.progressIndicators),
     },
     communicationGuide: {
       communicationPrinciples: strings(communication.communicationPrinciples),
@@ -301,7 +390,7 @@ export async function generateTutorDecisionPipeline(state: AppState, signal?: Ab
   };
   return {
     relationshipAssessment: {
-      currentRelationshipStage: '低互动观察期', relationshipWindow: tacticalPlan.executionPlan.phaseWindow, contactStatus: '', initiativeSide: '', emotionalTemperature: '',
+      currentRelationshipStage: RELATIONSHIP_STAGE_MAP[strategyDecision.selectedStrategy], relationshipWindow: tacticalPlan.executionPlan.phaseWindow, contactStatus: '', initiativeSide: '', emotionalTemperature: '',
       opportunitySignals: tacticalPlan.strategyReport.supportingEvidence, riskSignals: tacticalPlan.strategyReport.risks,
       uncertaintyFactors: tacticalPlan.strategyReport.uncertainFactors, confidence: 0, evidence: tacticalPlan.strategyReport.supportingEvidence,
     },

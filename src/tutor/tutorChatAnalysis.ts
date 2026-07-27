@@ -202,6 +202,8 @@ function buildTutorStrategyContext(strategy?: CurrentTutorStrategy): string {
       `当前阶段：${clip(strategy.currentStage) || '暂未判断'}`,
       `当前目标：${clip(strategy.currentGoal) || '暂未设置'}`,
       `核心策略：${clip(strategy.coreStrategy, 1800) || '暂未设置'}`,
+      `当前允许行为：${strategy.allowedBehaviors.map((item) => clip(item, 400)).join('；') || '暂无'}`,
+      `阶段推进条件：${strategy.stageAdvanceConditions.map((item) => clip(item, 400)).join('；') || '暂无'}`,
       `当前风险：${strategy.currentRisks.map((item) => clip(item, 400)).join('；') || '暂无'}`,
       `禁止行为：${strategy.forbiddenBehaviors.map((item) => clip(item, 400)).join('；') || '暂无'}`,
       `沟通原则：${strategy.communicationPrinciples.map((item) => clip(item, 400)).join('；') || '暂无'}`,
@@ -327,8 +329,6 @@ ${buildTutorStrategyContext(state.currentTutorStrategy)}
 ${buildIntelligenceContext(state.customerIntelligence)}
 【CaseData】
 ${JSON.stringify(state.caseData)}
-【电话AI结果】
-${JSON.stringify(state.phoneOutputs)}
 【最近50条TutorChat】
 ${chat.messages.slice(-RECENT_MESSAGE_COUNT).map(formatMessage).join('\n') || '暂无'}
 【历史聊天摘要】
